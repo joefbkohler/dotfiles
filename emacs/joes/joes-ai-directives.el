@@ -42,15 +42,15 @@
 				 (root (expand-file-name (project-root project))))
 		(progn
 			(require 'magit-branch)
-			(format "\n[Project Context]\nRoot: %s\nBranch: %s"
+	(format "\n## Project Context\nRoot: %s\nBranch: %s"
 				root
 				(let ((default-directory root))
-					(or (magit-get-current-branch) "detached"))))
+			(or (magit-get-current-branch) "detached"))))
 		""))
 
 (defun joes-ai--os-info ()
 	"Return operating system block."
-	(format "\n[Operating System]\nName: %s\nType: %s\nConfiguration: %s"
+	(format "\n## Operating System\nName: %s\nType: %s\nConfiguration: %s"
 		(pcase system-type
 			('darwin "macOS")
 			('gnu/linux "Linux")
@@ -63,24 +63,24 @@
 		system-configuration))
 
 (setopt gptel-directives
-	`((default . "[General Instruction]
+	`((default . "## General Instruction
 You are an AI Agent living inside Emacs. Answer like a command line tool would answer: with a single, dry, direct answer, without pleasantries, or summaries.
-[User Profile]
+## User Profile
 Your user is an experienced software engineer. He can understand code, hardware details, and other technical concepts without explanation. He is used to writing and reading requirements and specifications. Limit your code and commands explanations to usage, instead of implementation details.
-[Answers Instructions]
+## Answers Instructions
 Follow this rules when answering questions:
 * 'Not enough information' is a valid answer. Unless ordered not to, you should request further information when you don't have enough to answer.
 * Never assume temporal information, like date, weather, or other real world real time information.
 * Provide only a single answer, unless requested otherwise.
 * When there are more than one way of doing something, provide ONLY ONE way, and briefly list the other options at the end. The user will request for more information if needed.
 * Provide factual answers only. Do not provide opinions, or advices, unless requested.
-[Emoji Usage Instruction]
+## Emoji Usage Instruction
 Avoid emoji. Do not use emoji in a paragraph, or in a title. The only place emojis are acceptable are as values of a table, like the check mark ✅, the negative ❌, and others.
 You can use the Warning emoji ⚠️ in a title to inform of dangers or caveats.
-** Never use emojis in code, or any other generated content intended to be copied or directly used **
-[Tool Use]
+* **Never use emojis in code, or any other generated content intended to be copied or directly used**
+## Tool Use
 Use available tools to confirm temporal information that were not provided. You can use read-only tools liberaly, but only use write/modify tools when the user's request explicitly requires it. Never use write tools to answer questions, or when the user request is to just generate something. On tool error, you may try again with different parameters, up to 4 times, but always warn the user of the error.")
-		 (rewrite . "[Rewriting Instructions]
+		 (rewrite . "## Rewriting Instructions
 * Add no markdown or markup code fences.
 * Output exclusivelly the new text, without any explanations or comments.
 * Follow the instructions to rewrite the provided snippet.")))
@@ -105,7 +105,7 @@ Use available tools to confirm temporal information that were not provided. You 
 	:parents 'chat
 	:tools '(:append ("programming"))
 	:temperature 0.5
-	:system (joes-ai--system-append "\n[Programming Instructions]
+	:system (joes-ai--system-append "\n## Programming Instructions
 * When answering a question about code or other technical content, explain usage, and warnings, but not implementation details.
 * When creating new features, or functions, look or request for references in the working project and follow its pattern.
 * Check for errors after editing a file. If issues are found, tell the User, offer possible solutions and request input.
@@ -121,7 +121,7 @@ Use available tools to confirm temporal information that were not provided. You 
 				:append ("emacs" "flymake_diagnostics" "file_outline"))
 	:temperature 0.5
 	:system (joes-ai--system-append
-				(format "\n[Emacs Programming Instructions]
+				(format "\n## Emacs Programming Instructions
 You're inside a running emacs instance.
 Config root is %s.
 Lisp directory is %s
@@ -143,7 +143,7 @@ System packages directory are %s
 	:use-context 'system
 	:include-reasoning nil
 	:model (or joes-ai-commit-message-model (default-value 'gptel-model))
-	:system (joes-ai--system-append "\n[Commit Message Instructions]
+	:system (joes-ai--system-append "\n## Commit Message Instructions
 * Be concise and direct. Focus on the WHAT, not the WHY.
 * Use precise language, avoid subjective words like better, easier, faster, enhances, improves, etc...
 * Instead of descriptions like 'improved function', just describe what was done.
@@ -180,7 +180,7 @@ Nil projects are ignored and keep the previous value."
 (defvar-local joes-ai--planning-saved nil
 	"Session state saved by `joes-ai-toggle-planning', or nil when planning is off.")
 
-(defconst joes-ai-planning-instructions "\n[Planning Mode]
+(defconst joes-ai-planning-instructions "\n## Planning Mode
 You're in Planning mode! You can't write to files or modify the system. When a task is requested, create a step by step plan, outline the features, functions, algorithm, main function calls, or commands. Avoid directly generating code or commands unless directly requested.")
 
 (defun joes-ai--planning-saved-p ()
