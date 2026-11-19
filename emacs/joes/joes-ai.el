@@ -201,28 +201,41 @@ modes first."
 	:group 'joe)
 
 (defun joes-ai-gptel ()
-	"Create a gptel chat buffer from the current buffer with a preset.
+	"Open a gptel AI buffer.
+When the current buffer belongs to a project, prompt for one of the .gptel
+files in the project tree and open it in a gptel AI buffer.  Otherwise create
+a new gptel chat buffer from the current buffer with a preset.
 The preset is taken from `joes-ai-gptel-preset-alist' when the current buffer
 visits a file, `chat' otherwise.  The chat buffer's project is the current
 buffer's project."
 	(interactive)
-	(let* ((preset (or (and (buffer-file-name)
-							(cdr (seq-find (lambda (entry) (derived-mode-p (car entry)))
-											joes-ai-gptel-preset-alist)))
-						'chat))
-		   (project (project-current nil))
-		   (buffer (gptel (generate-new-buffer-name
-						  (format "*%s%s*" (gptel-backend-name gptel-backend)
-								  (if project (format ":%s" (project-name project)) ""))))))
-		(with-current-buffer buffer
-			(gptel-preset preset (lambda (sym val) (set (make-local-variable sym) val)))
-			(setq joes-ai-project project))
-		(pop-to-buffer buffer)
-		buffer))
-
-(defun joes-ai-enforce-utf-8 ()
-	"Set UTF-8 as the file coding system in gptel buffers."
-	(set-buffer-file-coding-system 'utf-8))
+	(let* ((project (project-current nil))
+		   (files (and project
+					   (directory-files-recursively (project-root project) "\\.gptel\\'"))))
+		(if files
+			(let* ((root (project-root project))
+				   (candidates (mapcar (lambda (file)
+										 (cons (file-relative-name file root) file))
+									   files))
+				   (choice (completing-read "Open gptel file: "
+							   (mapcar #'car candidates) nil t)))
+				(let ((buffer (find-file-noselect (cdr (assoc choice candidates)))))
+					(with-current-buffer buffer
+						(setq joes-ai-project project))
+					(pop-to-buffer buffer)
+					buffer))
+			(let* ((preset (or (and (buffer-file-name)
+									(cdr (seq-find (lambda (entry) (derived-mode-p (car entry)))
+													joes-ai-gptel-preset-alist)))
+								'chat))
+				   (buffer (gptel (generate-new-buffer-name
+								  (format "*%s%s*" (gptel-backend-name gptel-backend)
+										  (if project (format ":%s" (project-name project)) ""))))))
+				(with-current-buffer buffer
+					(gptel-preset preset (lambda (sym val) (set (make-local-variable sym) val)))
+					(setq joes-ai-project project))
+				(pop-to-buffer buffer)
+				buffer))))
 
 ;; --- End of configuration ---
 
