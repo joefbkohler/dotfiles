@@ -36,16 +36,23 @@
 				(concat (if (functionp parent) (funcall parent) parent) system)))))
 
 (defun joes-ai--project-info ()
-	"Return project root and git branch block, or an empty string outside a project."
+	"Return project root, branch and AGENTS.md blocks, or \"\" outside a project."
 	(declare-function magit-get-current-branch "magit-branch")
 	(if-let* ((project joes-ai-project)
 				 (root (expand-file-name (project-root project))))
 		(progn
 			(require 'magit-branch)
-	(format "\n## Project Context\nRoot: %s\nBranch: %s"
-				root
-				(let ((default-directory root))
-			(or (magit-get-current-branch) "detached"))))
+			(concat
+				(format "\n## Project Context\nRoot: %s\nBranch: %s"
+					root
+					(let ((default-directory root))
+						(or (magit-get-current-branch) "detached")))
+				(let ((file (expand-file-name "AGENTS.md" root)))
+					(if (file-readable-p file)
+						(with-temp-buffer
+							(insert-file-contents file)
+							(concat "\n### AGENTS.md\n" (buffer-string)))
+						""))))
 		""))
 
 (defun joes-ai--os-info ()
