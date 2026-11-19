@@ -28,6 +28,7 @@
 (require 'package)
 (require 'imenu)
 (require 'json)
+(require 'grep)
 
 (defcustom joes-ai-read-url-max-chars 16000
 	"Maximum characters returned by the read_url tool.
@@ -93,7 +94,7 @@ Avoids context overloading.	 nil means no limit."
 					 :description "Directory to search in.")
 			  '(:name "regexp"
 				   :type string
-				   :description "Regexp matched against file names.")))
+				   :description "Regexp matched against file names. NOT extended syntax: ( ) { } | + ? are literal and must be escaped as \\( \\) \\{ \\} \\| \\+ \\? for grouping, intervals, alternation and repetition.")))
 
 (gptel-make-tool
 	:name "rgrep"
@@ -116,7 +117,7 @@ Avoids context overloading.	 nil means no limit."
 					 :description "Directory to search in.")
 			  '(:name "regexp"
 				   :type string
-				   :description "Regexp to search for in file contents.")
+				   :description "Regexp to search for in file contents. NOT extended syntax: ( ) { } | + ? are literal and must be escaped as \\( \\) \\{ \\} \\| \\+ \\? for grouping, intervals, alternation and repetition.")
 			  '(:name "file-glob"
 				   :type string
 				   :description "Glob matched against file names to include, e.g. \"*.el\".")))
