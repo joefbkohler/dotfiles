@@ -99,9 +99,15 @@
 	(joes-org-kebinding))
 
 (defun joes-gptel-mode-config ()
-	"Gptel mode config."
-	(declare-function joes-ai-enforce-utf-8 "joes-ai")
-	(joes-ai-enforce-utf-8))
+	"GPTel mode config."
+	(setq-local yank-excluded-properties t)
+	(when (and buffer-file-name
+			   (not (eq (coding-system-base (or buffer-file-coding-system 'undecided))
+						'utf-8)))
+		(if (buffer-modified-p)
+			(message "gptel: buffer has unsaved changes, not reverting to utf-8")
+			(revert-buffer-with-coding-system 'utf-8)))
+	(set-buffer-file-coding-system 'utf-8))
 
 (setq auto-mode-alist
 	(append auto-mode-alist

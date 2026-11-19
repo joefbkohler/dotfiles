@@ -107,11 +107,12 @@
     (setopt transient-values-file
         (locate-user-emacs-file "transient-values.el")))
 
+(use-package gptel
+    :hook (gptel-mode . joes-gptel-mode-config))
+
 (use-package joes-ai
     :commands (joes-ai-preload-local-models joes-ai-gptel)
-    :mode ("\\.gptel\\'" . (lambda ()
-                               (org-mode)
-                               (gptel-mode 1)))
+    :mode ("\\.gptel\\'" . (lambda () (org-mode) (gptel-mode 1)))
     :init
     (defun joes-ai-require (&rest _)
         "Load `joes-ai' before running gptel commands."
