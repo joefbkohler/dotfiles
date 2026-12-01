@@ -202,40 +202,43 @@ modes first."
 
 (defun joes-ai-gptel ()
 	"Open a gptel AI buffer.
-When the current buffer belongs to a project, prompt for one of the .gptel
-files in the project tree and open it in a gptel AI buffer.  Otherwise create
-a new gptel chat buffer from the current buffer with a preset.
-The preset is taken from `joes-ai-gptel-preset-alist' when the current buffer
-visits a file, `chat' otherwise.  The chat buffer's project is the current
-buffer's project."
+When the current buffer belongs to a project with .gptel files in its tree,
+prompt for one of them to open in a gptel AI buffer.  Input that does not
+match a .gptel file creates a new gptel chat buffer with that input as name.
+The default name is \"<backend>: <project>\", or \"<backend>\" without a project.
+Without .gptel files, a new gptel chat buffer is created with the default name.
+The chat buffer's project is the current buffer's project."
 	(interactive)
 	(let* ((project (project-current nil))
+		   (default-name (format "%s%s"
+								 (gptel-backend-name gptel-backend)
+								 (if project (format ": %s" (project-name project)) "")))
 		   (files (and project
-					   (directory-files-recursively (project-root project) "\\.gptel\\'"))))
-		(if files
-			(let* ((root (project-root project))
-				   (candidates (mapcar (lambda (file)
-										 (cons (file-relative-name file root) file))
-									   files))
-				   (choice (completing-read "Open gptel file: "
-							   (mapcar #'car candidates) nil t)))
-				(let ((buffer (find-file-noselect (cdr (assoc choice candidates)))))
-					(with-current-buffer buffer
-						(setq joes-ai-project project))
-					(pop-to-buffer buffer)
-					buffer))
-			(let* ((preset (or (and (buffer-file-name)
-									(cdr (seq-find (lambda (entry) (derived-mode-p (car entry)))
-													joes-ai-gptel-preset-alist)))
-								'chat))
-				   (buffer (gptel (generate-new-buffer-name
-								  (format "*%s%s*" (gptel-backend-name gptel-backend)
-										  (if project (format ":%s" (project-name project)) ""))))))
-				(with-current-buffer buffer
-					(gptel-preset preset (lambda (sym val) (set (make-local-variable sym) val)))
-					(setq joes-ai-project project))
-				(pop-to-buffer buffer)
-				buffer))))
+					   (directory-files-recursively (project-root project) "\\.gptel\\'")))
+		   (root (and project (project-root project)))
+		   (candidates (mapcar (lambda (file)
+								 (cons (file-relative-name file root) file))
+							   files))
+		   (choice (and files
+						(completing-read "Open gptel file or new buffer name: "
+										 (mapcar #'car candidates) nil nil nil nil default-name)))
+		   (file (and choice (cdr (assoc choice candidates))))
+		   (preset (or (and (buffer-file-name)
+							(cdr (seq-find (lambda (entry) (derived-mode-p (car entry)))
+										   joes-ai-gptel-preset-alist)))
+					   'chat))
+		   (name (if (and choice (not (string-empty-p choice)))
+					 choice
+				   default-name))
+		   (buffer (if file
+					   (find-file-noselect file)
+					   (gptel (generate-new-buffer-name name)))))
+		(with-current-buffer buffer
+			(unless file
+				(gptel-preset preset (lambda (sym val) (set (make-local-variable sym) val))))
+			(setq joes-ai-project project))
+		(pop-to-buffer buffer)
+		buffer))
 
 ;; --- End of configuration ---
 
