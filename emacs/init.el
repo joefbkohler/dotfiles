@@ -103,6 +103,12 @@
 (use-package joes-latex
     :commands latex-mode)
 
+(use-package joes-unity
+    :after dape
+    :config
+    (defvar savehist-additional-variables)
+    (add-to-list 'savehist-additional-variables 'joes-unity-project-paths))
+
 (use-package transient
     :init
     (setopt transient-values-file
