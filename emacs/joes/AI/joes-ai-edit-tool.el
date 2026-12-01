@@ -8,6 +8,7 @@
 (require 'xdg)
 (require 'cl-lib)
 (require 'seq)
+(require 'project)
 
 (gptel-make-tool
 	:name "edit"
@@ -320,22 +321,45 @@ file's base copy is empty, so any forbidden form in it is refused."
 
 ;; -- Review commands
 
-(defconst joes-ai--edits-buffer-name "*AI Edits*"
-	"Name of the buffer showing the diff of AI edited files.")
+(defvar-keymap joes-ai-edits-mode-map
+	:doc "Keymap for `joes-ai-edits-mode'.	Keys are set in `joes-keybinding-ai'.")
+
+(define-minor-mode joes-ai-edits-mode
+	"Minor mode for the AI edits diff buffer."
+	:lighter " AI-Edits"
+	:keymap joes-ai-edits-mode-map
+	(when joes-ai-edits-mode
+		(setq-local outline-minor-mode-cycle t)
+		(outline-minor-mode 1)))
+
+(defun joes-ai--edits-buffer-name (project)
+	"Return the name of the buffer showing the diff of AI edited files.
+The name is \"*AI Edits*\", followed by the name of PROJECT when it is non-nil."
+	(if project
+		(format "*AI Edits: %s*" (project-name project))
+		"*AI Edits*"))
 
 (defun joes-ai-show-edits ()
 	"Show the diff of every base file against its current file.
+Only files under the root of `joes-ai-project', or else of `project-current',
+are shown.	Without a project, every file is shown.	 The project is kept in
+the edits buffer, so refreshing from it keeps the same project.
 A deleted file and a created file with similar content are shown as one
 rename section, see `joes-ai--pair-renames'.  The section header names the new
 path, followed by `rename from' and `rename to' lines, and the diff of the
 original content against the renamed file, if they differ."
 	(interactive)
-	(let* ((dir (joes-ai-base-dir))
+	(defvar joes-ai-project)
+	(let* ((project (or joes-ai-project (project-current)))
+		   (root (when project (expand-file-name (project-root project))))
+		   (dir (joes-ai-base-dir))
 		   (paths (when (file-directory-p dir)
-					  (mapcar #'joes-ai--base-target
-							  (directory-files-recursively dir ""))))
+					  (seq-filter (lambda (path)
+									  (or (not root) (file-in-directory-p path root)))
+								  (mapcar #'joes-ai--base-target
+										  (directory-files-recursively dir "")))))
 		   (renames (joes-ai--pair-renames paths))
-		   (buf (get-buffer-create joes-ai--edits-buffer-name)))
+		   (buf (get-buffer-create (joes-ai--edits-buffer-name project))))
 		(with-current-buffer buf
 			(let ((inhibit-read-only t))
 				(erase-buffer)
@@ -356,19 +380,32 @@ original content against the renamed file, if they differ."
 				(diff-mode)
 				(read-only-mode 1)
 				(joes-ai-edits-mode 1)
+				(setq joes-ai-project project)
 				(goto-char (point-min))))
 		(pop-to-buffer buf)))
 
 (defun joes-ai-accept-all-edits ()
-	"Accept the AI edits by deleting all base files."
+	"Accept the AI edits listed in the current edits buffer.
+The base file of every path listed in the buffer is deleted, including the
+source of each rename.	The edits buffer is killed."
 	(interactive)
-	(when (y-or-n-p "Accept AI edits and delete their base files? ")
-		(when (file-directory-p (joes-ai-base-dir))
-			(delete-directory (joes-ai-base-dir) t))
-		(when-let* ((buf (get-buffer joes-ai--edits-buffer-name)))
+	(unless joes-ai-edits-mode
+		(user-error "Not in an AI edits buffer"))
+	(when (y-or-n-p (format "Accept AI edits listed in %s and delete their base files? "
+						(buffer-name)))
+		(let ((buf (current-buffer))
+			  (paths nil))
+			(save-excursion
+				(goto-char (point-min))
+				(while (re-search-forward "^\\(?:diff\\|rename from\\) \\(.+\\)$" nil t)
+					(push (match-string 1) paths)))
+			(dolist (path (delete-dups paths))
+				(let ((base (joes-ai--base-path path)))
+					(when (file-exists-p base)
+						(delete-file base))))
 			(delete-windows-on buf t)
-			(kill-buffer buf))
-		(message "AI edits accepted.")))
+			(kill-buffer buf)
+			(message "AI edits accepted."))))
 
 (defun joes-ai-revert-edit-hunk ()
 	"Revert the AI edit hunk at point.
@@ -573,17 +610,6 @@ NEW-NAME instead of the files."
 		(joes-ai-show-edits)
 		(goto-char (point-min))
 		(forward-line (1- line))))
-
-(defvar-keymap joes-ai-edits-mode-map
-	:doc "Keymap for `joes-ai-edits-mode'.	Keys are set in `joes-keybinding-ai'.")
-
-(define-minor-mode joes-ai-edits-mode
-	"Minor mode for the AI edits diff buffer."
-	:lighter " AI-Edits"
-	:keymap joes-ai-edits-mode-map
-	(when joes-ai-edits-mode
-		(setq-local outline-minor-mode-cycle t)
-		(outline-minor-mode 1)))
 
 (defun joes-ai--flymake-inject-features (orig &rest args)
 	"Run ORIG with ARGS, adding a --eval to the Flymake child command.
