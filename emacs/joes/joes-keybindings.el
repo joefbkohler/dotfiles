@@ -120,6 +120,7 @@
     (keymap-set joes-ai-edits-mode-map "A" 'joes-ai-accept-all-edits)
     (keymap-set joes-ai-edits-mode-map "a" 'joes-ai-accept-edit-hunk)
     (keymap-set joes-ai-edits-mode-map "k" 'joes-ai-revert-edit-hunk)
+    (keymap-set joes-ai-edits-mode-map "K" 'joes-ai-reject-all-edits)
     (keymap-set joes-ai-edits-mode-map "g" 'joes-ai-show-edits)
 
     ;; gptel Buffer

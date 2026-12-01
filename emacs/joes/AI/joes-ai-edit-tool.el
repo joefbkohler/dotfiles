@@ -407,6 +407,38 @@ source of each rename.	The edits buffer is killed."
 			(kill-buffer buf)
 			(message "AI edits accepted."))))
 
+(defun joes-ai-reject-all-edits ()
+	"Reject the AI edits listed in the current edits buffer.
+Every path listed in the buffer, including the source of each rename, is
+restored from its base copy.  A path with an empty base copy was created by
+the AI, and is deleted.  The base copies are deleted, visiting buffers are
+reverted or killed, and the edits buffer is killed."
+	(interactive)
+	(unless joes-ai-edits-mode
+		(user-error "Not in an AI edits buffer"))
+	(when (y-or-n-p (format "Reject AI edits listed in %s and restore their files? "
+						(buffer-name)))
+		(let ((buf (current-buffer))
+			  (paths nil))
+			(save-excursion
+				(goto-char (point-min))
+				(while (re-search-forward "^\\(?:diff\\|rename from\\) \\(.+\\)$" nil t)
+					(push (match-string-no-properties 1) paths)))
+			(setq paths (delete-dups paths))
+			(dolist (path paths)
+				(let ((base (joes-ai--base-path path)))
+					(when (file-exists-p base)
+						(if (equal (joes-ai--file-text base) "")
+							(when (file-exists-p path)
+								(delete-file path))
+							(make-directory (file-name-directory path) t)
+							(copy-file base path t t))
+						(delete-file base))))
+			(joes-ai--sync-visiting-buffers paths)
+			(delete-windows-on buf t)
+			(kill-buffer buf)
+			(message "AI edits rejected."))))
+
 (defun joes-ai-revert-edit-hunk ()
 	"Revert the AI edit hunk at point.
 A file the AI deleted is recreated from its base copy.	Otherwise the hunk is
