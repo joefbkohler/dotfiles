@@ -220,7 +220,9 @@
     (setq orderless-smart-case nil)
     (setq completion-ignore-case t)
     (setq read-file-name-completion-ignore-case t)
-    (setopt completion-styles '(basic orderless partial-completion)))
+    (setopt completion-styles '(basic orderless partial-completion))
+    (add-to-list 'completion-category-overrides
+        '(eglot-capf (styles orderless basic))))
 
 (use-package marginalia
     :init
