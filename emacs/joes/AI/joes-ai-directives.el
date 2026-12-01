@@ -130,6 +130,7 @@ Use available tools to confirm temporal information that were not provided. You 
 	:system (joes-ai--system-append
 				(format "\n## Emacs Programming Instructions
 You're inside a running emacs instance.
+Emacs version is %s
 Config root is %s.
 Lisp directory is %s
 User packages directory is %s
@@ -139,6 +140,7 @@ System packages directory are %s
 * Prefer built-in Emacs facilities over third-party packages.
 * If a third-party package solves a problem, suggest it and ask the User's input.
 * Prefer elisp functions call over shell commands, even if internally the lisp function uses shell."
+					(emacs-version)
 					(expand-file-name user-emacs-directory)
 					lisp-directory
 					package-user-dir
