@@ -1,10 +1,6 @@
 ;;; joes-ai-edit-tool.el --- AI file edit tool and edit review -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; The write_files gptel tool, the base copies that record pending AI edits,
-;; the forbidden-form guard applied before any write, and the commands that
-;; review, accept, and revert those edits.
-
 ;;; Code:
 
 (require 'gptel)
@@ -13,64 +9,135 @@
 (require 'cl-lib)
 (require 'seq)
 
-(defconst joes-ai--edits-buffer-name "*AI Edits*"
-	"Name of the buffer showing the diff of AI edited files.")
-
 (gptel-make-tool
-	:name "write_files"
-	:description "Edit or create one file by replacing whole lines. To create a file, use an empty text_to_replace on a non-existent file."
+	:name "edit"
+	:description "Edit one existing file by replacing whole lines."
 	:category "filesystem-write"
 	:function (lambda (file-path text-to-replace new-text)
 				  (condition-case err
-					  (let* ((path (expand-file-name file-path))
-								(base (joes-ai--base-path path))
-								(work nil)
-								(created nil)
-								(done nil))
-						  (joes-ai--check-not-in-base-dir (list path))
-						  (joes-ai--save-visiting-buffers (list path))
-						  (joes-ai--check-writable (list path))
-						  (unwind-protect
-							  (progn
-								  (setq work (joes-ai--make-work-buffer path))
-								  (with-current-buffer work
-									  (joes-ai--replace-text path text-to-replace new-text))
-								  (unless (file-exists-p base)
-									  (setq created t)
-									  (make-directory (file-name-directory base) t)
-									  (if (file-exists-p path)
-										  (copy-file path base nil t)
-										  (write-region "" nil base nil 'silent)))
-								  (joes-ai--guard-work-buffers (list (cons path work)))
-								  (make-directory (file-name-directory path) t)
-								  (with-current-buffer work
-									  (write-region nil nil path nil 'silent))
-								  (with-demoted-errors "joes-ai: %S"
-									  (joes-ai--sync-visiting-buffer path))
-								  (setq done t))
-							  (when work
-								  (kill-buffer work))
-							  (when (and created (not done))
-								  (ignore-errors (delete-file base))))
+					  (let ((path (expand-file-name file-path)))
+						  (unless (file-exists-p path)
+							  (error "%s: file does not exist, use create_file" path))
+						  (joes-ai--check-change path)
+						  (joes-ai--record-base path)
+						  (with-temp-buffer
+							  (insert-file-contents path)
+							  (setq-local buffer-file-coding-system last-coding-system-used)
+							  (joes-ai--replace-text path text-to-replace new-text)
+							  (joes-ai--guard-forbidden-forms path (buffer-string))
+							  (write-region nil nil path nil 'silent))
+						  (joes-ai--sync-visiting-buffers path)
 						  (ignore-errors (joes-ai-show-edits))
 						  "Edit applied and saved.")
 					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file_path"
-				 :type string
-				 :description "Absolute path of the file to edit or create.")
+					 :type string
+					 :description "Absolute path of the existing file to edit.")
 			  '(:name "text_to_replace"
 				   :type string
-				   :description "Exact existing text to replace, the text must match exactly once. Identation is not a factor. To insert, use nearby text as an anchor and repeat it in new_text. Empty to create a new file. Must be composed of whole lines.")
+				   :description "Exact existing text to replace, the text must match exactly once. Identation is not a factor. To insert, use nearby text as an anchor and repeat it in new_text. Empty only if the existing file is empty, to insert new_text. Must be composed of whole lines.")
 			  '(:name "new_text"
 				   :type string
 				   :description "Replacement text. Empty to delete text_to_replace. Must be composed of whole lines.")))
+
+(gptel-make-tool
+	:name "create_file"
+	:description "Create one new file with the given content. Fails if the file already exists."
+	:category "filesystem-write"
+	:function (lambda (file-path content)
+				  (condition-case err
+					  (let ((path (expand-file-name file-path)))
+						  (when (file-exists-p path)
+							  (error "%s: file already exists, use edit" path))
+						  (joes-ai--check-change path)
+						  (let ((content (or content "")))
+							  (joes-ai--guard-forbidden-forms path content)
+							  (joes-ai--record-base path)
+							  (make-directory (file-name-directory path) t)
+							  (write-region content nil path nil 'silent))
+						  (joes-ai--sync-visiting-buffers path)
+						  (ignore-errors (joes-ai-show-edits))
+						  "File created and saved.")
+					  (error (format "Error: %s" (error-message-string err)))))
+	:args (list '(:name "file_path"
+					 :type string
+					 :description "Absolute path of the file to create.")
+			  '(:name "content"
+				   :type string
+				   :description "Full content of the new file. Empty to create an empty file.")))
+
+(gptel-make-tool
+	:name "delete_path"
+	:description "Delete one existing file, or one directory with all its contents."
+	:category "filesystem-write"
+	:function (lambda (file-path)
+				  (condition-case err
+					  (let ((path (directory-file-name (expand-file-name file-path))))
+						  (unless (file-exists-p path)
+							  (error "%s: file does not exist" path))
+						  (if (not (file-directory-p path))
+							  (progn
+								  (joes-ai--check-change path)
+								  (joes-ai--record-base path)
+								  (delete-file path)
+								  (joes-ai--sync-visiting-buffers path))
+							  (let ((base-dir (expand-file-name (joes-ai-base-dir))))
+								  (when (or (file-in-directory-p base-dir path)
+											(file-in-directory-p path base-dir))
+									  (error "Refusing to delete %s: it overlaps %s; no files changed"
+										  path base-dir)))
+							  (let ((files (directory-files-recursively path "")))
+								  (mapc #'joes-ai--check-change files)
+								  (joes-ai--record-base files)
+								  (delete-directory path t)
+								  (joes-ai--sync-visiting-buffers files)))
+						  (ignore-errors (joes-ai-show-edits))
+						  "File deleted.")
+					  (error (format "Error: %s" (error-message-string err)))))
+	:args (list '(:name "file_path"
+					 :type string
+					 :description "Absolute path of the existing file or directory to delete.")))
+
+;; -- Write and Path guards
+
+(defun joes-ai--check-change (path)
+	"Prepare PATH for an AI change, or signal an error.
+Refuse PATH inside `joes-ai-base-dir', save its modified visiting buffer, and
+check that PATH, or its nearest existing parent directory, is writable."
+	(let ((dir (expand-file-name (joes-ai-base-dir))))
+		(when (file-in-directory-p path dir)
+			(error "Refusing to write inside %s: %s; no files changed" dir path)))
+	(when-let* ((buf (find-buffer-visiting path)))
+		(when (buffer-modified-p buf)
+			(with-current-buffer buf
+				(save-buffer))))
+	(unless (if (file-exists-p path)
+				(file-writable-p path)
+				(let ((dir (file-name-directory (directory-file-name path))))
+					(while (not (file-exists-p dir))
+						(setq dir (file-name-directory (directory-file-name dir))))
+					(and (file-directory-p dir) (file-writable-p dir))))
+		(error "Not writable: %s; no files changed" path)))
+
+(defun joes-ai--sync-visiting-buffers (paths)
+	"Revert each buffer visiting one of PATHS, or kill it if its file is gone.
+PATHS is a file path or a list of file paths. Errors are reported, not
+signalled."
+	(dolist (path (ensure-list paths))
+		(with-demoted-errors "joes-ai: %S"
+			(when-let* ((buf (find-buffer-visiting path)))
+				(with-current-buffer buf
+					(if (file-exists-p path)
+						(revert-buffer t t t)
+						(set-buffer-modified-p nil)
+						(kill-buffer buf)))))))
 
 ;; -- Base copies
 
 (defun joes-ai-base-dir ()
 	"Return the directory holding the base copies of AI edited files.
-Before the write_files tool first edits a file, it copies the file to
-`<base-dir>/<absolute path>'."
+Before the edit, create_file, or delete_file tools first change a file, they
+copy the file to `<base-dir>/<absolute path>'."
 	(expand-file-name "joes-ai/base/" (xdg-cache-home)))
 
 (defun joes-ai--base-path (path)
@@ -81,99 +148,28 @@ Before the write_files tool first edits a file, it copies the file to
 	"Return the real file path of the BASE copy."
 	(substring base (length (directory-file-name (joes-ai-base-dir)))))
 
-(defun joes-ai--check-not-in-base-dir (paths)
-	"Signal an error if any of PATHS is inside `joes-ai-base-dir'."
-	(let* ((dir (expand-file-name (joes-ai-base-dir)))
-		   (bad (seq-filter
-				 (lambda (path)
-					 (file-in-directory-p (expand-file-name path) dir))
-				 paths)))
-		(when bad
-			(error "Refusing to write inside %s: %s; no files changed"
-				   dir (string-join bad ", ")))))
+(defun joes-ai--file-text (file)
+	"Return the raw contents of FILE, or \"\" if FILE does not exist."
+	(if (file-exists-p file)
+		(with-temp-buffer
+			(insert-file-contents-literally file)
+			(buffer-string))
+		""))
 
-(defun joes-ai--check-writable (paths)
-	"Signal an error listing PATHS that cannot be written or created."
-	(when-let* ((bad (seq-remove
-					  (lambda (path)
-						  (if (file-exists-p path)
-							  (file-writable-p path)
-							  (let ((dir (file-name-directory (directory-file-name (expand-file-name path)))))
-								  (while (not (file-exists-p dir))
-									  (setq dir (file-name-directory (directory-file-name dir))))
-								  (and (file-directory-p dir) (file-writable-p dir)))))
-					  paths)))
-		(error "Not writable: %s; no files changed" (string-join bad ", "))))
+(defun joes-ai--record-base (paths)
+	"Create the base copy of each of PATHS that has none yet.
+PATHS is a file path or a list of file paths. The base copy is a copy of the
+file, or an empty file if the file does not exist. Existing base copies are
+left alone."
+	(dolist (path (ensure-list paths))
+		(let ((base (joes-ai--base-path path)))
+			(unless (file-exists-p base)
+				(make-directory (file-name-directory base) t)
+				(if (file-exists-p path)
+					(copy-file path base nil t)
+					(write-region "" nil base nil 'silent))))))
 
-(defun joes-ai--save-visiting-buffers (paths)
-	"Save every modified buffer visiting one of PATHS.
-Run before any base copy or work buffer is made, so the saved text is what
-the edits and the base copy are based on."
-	(dolist (path paths)
-		(when-let* ((buf (find-buffer-visiting path)))
-			(when (buffer-modified-p buf)
-				(with-current-buffer buf
-					(save-buffer))))))
-
-(defun joes-ai--sync-visiting-buffer (path)
-	"Revert the buffer visiting PATH, or kill it if PATH no longer exists."
-	(when-let* ((buf (find-buffer-visiting path)))
-		(with-current-buffer buf
-			(if (file-exists-p path)
-				(revert-buffer t t t)
-				(set-buffer-modified-p nil)
-				(kill-buffer buf)))))
-
-(defun joes-ai--make-work-buffer (path)
-	"Return a new buffer holding the contents of PATH.
-The buffer is empty if PATH does not exist."
-	(let ((buffer (generate-new-buffer " *joes-ai-work*")))
-		(with-current-buffer buffer
-			(when (file-exists-p path)
-				(insert-file-contents path)
-				(setq-local buffer-file-coding-system last-coding-system-used)))
-		buffer))
-
-(defun joes-ai--line-regexp (line)
-	"Return an unanchored regexp for LINE, ignoring leading and trailing whitespace.
-A blank LINE matches any run of whitespace, including none."
-	(let ((core (string-trim line "[ \t]+" "[ \t]+")))
-		(concat "[ \t]*" (regexp-quote core) "[ \t]*")))
-
-(defun joes-ai--text-regexp (text)
-	"Return a regexp matching the whole lines of TEXT.
-TEXT must be non-empty. One trailing newline is removed before splitting, so
-the final line of the match does not require a newline in the buffer."
-	(let* ((body (if (string-suffix-p "\n" text)
-					 (substring text 0 -1)
-				   text))
-		   (lines (if (string-empty-p body)
-					  '("")
-					(split-string body "\n"))))
-		(concat "^"
-				(mapconcat #'joes-ai--line-regexp lines "\n")
-				"$")))
-
-(defun joes-ai--text-region (text)
-	"Return a list of (START . END), one per whole-line match of TEXT.
-Matches may overlap. END is after the newline of the last matched line, or
-at the end of that line if it has no newline. Return nil if TEXT does not match."
-	(let ((case-fold-search nil)
-		  (regexp (joes-ai--text-regexp text))
-		  (regions nil))
-		(save-excursion
-			(goto-char (point-min))
-			(while (and (< (point) (point-max))
-						(re-search-forward regexp nil t))
-				(let ((beg (match-beginning 0))
-					  (end (match-end 0)))
-					(push (cons beg
-								(if (eq (char-after end) ?\n)
-									(1+ end)
-								  end))
-						  regions)
-					(goto-char (1+ beg)))))
-		(nreverse regions)))
+;; -- Helpers
 
 (defun joes-ai--replace-text (path old new)
 	"Replace the unique occurrence of OLD with NEW in the current buffer.
@@ -181,13 +177,40 @@ An empty OLD inserts NEW, and is only allowed if the buffer is empty.
 PATH is used in error messages."
 	(let ((new (or new "")))
 		(when (and (not (string-empty-p new))
-				   (not (string-suffix-p "\n" new)))
+				  (not (string-suffix-p "\n" new)))
 			(setq new (concat new "\n")))
 		(if (or (null old) (string-empty-p old))
 			(if (> (buffer-size) 0)
 				(error "%s: empty text_to_replace is only allowed for new or empty files" path)
 				(insert new))
-			(let ((regions (joes-ai--text-region old)))
+			(let* ((body (if (string-suffix-p "\n" old)
+							 (substring old 0 -1)
+							 old))
+					  (lines (if (string-empty-p body)
+								 '("")
+								 (split-string body "\n")))
+					  (regexp (concat "^"
+								  (mapconcat
+									  (lambda (line)
+										  (let ((core (string-trim line "[ \t]+" "[ \t]+")))
+											  (concat "[ \t]*" (regexp-quote core) "[ \t]*")))
+									  lines "\n")
+								  "$"))
+					  (regions nil))
+				(let ((case-fold-search nil))
+					(save-excursion
+						(goto-char (point-min))
+						(while (and (< (point) (point-max))
+								   (re-search-forward regexp nil t))
+							(let ((beg (match-beginning 0))
+									 (end (match-end 0)))
+								(push (cons beg
+										  (if (eq (char-after end) ?\n)
+											  (1+ end)
+											  end))
+									regions)
+								(goto-char (1+ beg))))))
+				(setq regions (nreverse regions))
 				(unless regions
 					(error "%s: text_to_replace not found" path))
 				(when (cdr regions)
@@ -203,57 +226,52 @@ PATH is used in error messages."
 	'(defmacro cl-defmacro eval-when-compile eval-and-compile cl-eval-when static-if load)
 	"Heads of forms that define macros or run code at compile time.")
 
-(defun joes-ai--forbidden-form-p (form)
-	"Return non-nil if FORM, or any subform, is forbidden."
-	(and (consp form)
-		(or (memq (car form) joes-ai--elisp-guard-forbidden-heads)
-			(let ((tail form)
-				  (found nil))
-				(while (and (consp tail) (not found))
-					(setq found (joes-ai--forbidden-form-p (car tail))
-						  tail (cdr tail)))
-				found))))
-
-(defun joes-ai--forbidden-toplevel-forms (string)
-	"Return each top-level form in STRING that contains a forbidden form.
-The forms are returned in order in text format."
-	(let ((result nil))
-		(with-temp-buffer
-			(insert string)
-			(goto-char (point-min))
-			(condition-case nil
-				(while t
-					(let ((form (read (current-buffer))))
-						(when (joes-ai--forbidden-form-p form)
-							(push (prin1-to-string form) result))))
-				(end-of-file nil)))
-		(nreverse result)))
-
-(defun joes-ai--guard-work-buffers (works)
-	"Signal an error if a .el work buffer changes a forbidden top-level form.
-WORKS is an alist of (PATH . WORK-BUFFER).	The baseline for each path is its
-base copy, which holds the content from before the pending edits.  A top-level
-form that contains a forbidden form must match the baseline in count, order,
-and text.  Adding, removing, moving, duplicating, or editing such a form is
-refused.  Other forms are not checked.	A new file's base copy is empty, so any
-forbidden form in it is refused."
-	(pcase-dolist (`(,path . ,buffer) works)
-		(when (string-suffix-p ".el" path)
-			(let* ((base (joes-ai--base-path path))
-					(source (cond ((file-exists-p base) base)
-								  ((file-exists-p path) path)))
-					(baseline (if source
-								  (with-temp-buffer
-									  (insert-file-contents source)
-									  (buffer-string))
+(defun joes-ai--guard-forbidden-forms (path content)
+	"Signal an error if CONTENT changes a forbidden top-level form of PATH.
+Only .el paths are checked.	 The baseline is the base copy of PATH, which
+holds the content from before the pending edits, or PATH itself if there is
+no base copy.  A form is forbidden if it, or any subform, has a head in
+`joes-ai--elisp-guard-forbidden-heads'.	 The top-level forms containing a
+forbidden form must match the baseline in count, order, and text.  A new
+file's base copy is empty, so any forbidden form in it is refused."
+	(when (string-suffix-p ".el" path)
+		(let* ((base (joes-ai--base-path path))
+				  (source (if (file-exists-p base) base path))
+				  (baseline (if (file-exists-p source)
+								(with-temp-buffer
+									(insert-file-contents source)
+									(buffer-string))
 								"")))
-				(unless (equal (joes-ai--forbidden-toplevel-forms baseline)
-							   (joes-ai--forbidden-toplevel-forms
-								(with-current-buffer buffer (buffer-string))))
+			(cl-labels ((forbidden-p (form)
+							(and (consp form)
+								(or (memq (car form) joes-ai--elisp-guard-forbidden-heads)
+									(let ((tail form)
+											 (found nil))
+										(while (and (consp tail) (not found))
+											(setq found (forbidden-p (car tail))
+												tail (cdr tail)))
+										found))))
+						   (forbidden-toplevel-forms (string)
+							   (with-temp-buffer
+								   (insert string)
+								   (goto-char (point-min))
+								   (let ((result nil))
+									   (condition-case nil
+										   (while t
+											   (let ((form (read (current-buffer))))
+												   (when (forbidden-p form)
+													   (push (prin1-to-string form) result))))
+										   (end-of-file nil))
+									   (nreverse result)))))
+				(unless (equal (forbidden-toplevel-forms baseline)
+							(forbidden-toplevel-forms content))
 					(error "Guard: %s changes a top-level form containing a forbidden form; no files changed"
 						path))))))
 
 ;; -- Review commands
+
+(defconst joes-ai--edits-buffer-name "*AI Edits*"
+	"Name of the buffer showing the diff of AI edited files.")
 
 (defun joes-ai-show-edits ()
 	"Show the diff of every base file against its current file."
@@ -296,9 +314,8 @@ forbidden form in it is refused."
 	"Accept the AI edits by deleting all base files."
 	(interactive)
 	(when (y-or-n-p "Accept AI edits and delete their base files? ")
-		(let ((dir (joes-ai-base-dir)))
-			(when (file-directory-p dir)
-				(delete-directory dir t)))
+		(when (file-directory-p (joes-ai-base-dir))
+			(delete-directory (joes-ai-base-dir) t))
 		(when-let* ((buf (get-buffer joes-ai--edits-buffer-name)))
 			(delete-windows-on buf t)
 			(kill-buffer buf))
@@ -312,16 +329,12 @@ then the edits buffer is refreshed."
 	(unless (derived-mode-p 'diff-mode)
 		(user-error "Not in an AI edits buffer"))
 	(let* ((line (line-number-at-pos))
-			(path (save-excursion
-					(diff-beginning-of-hunk t)
-					(unless (re-search-backward "^diff \\(.+\\)$" nil t)
-						(user-error "No file header above hunk"))
-					(match-string-no-properties 1)))
-			(base (joes-ai--base-path path))
-			(hunk (save-excursion
-					(diff-beginning-of-hunk t)
-					(let ((beg (point)))
-						(buffer-substring-no-properties beg (diff-end-of-hunk))))))
+			  (path (joes-ai--hunk-file-path))
+			  (base (joes-ai--base-path path))
+			  (hunk (save-excursion
+						(diff-beginning-of-hunk t)
+						(let ((beg (point)))
+							(buffer-substring-no-properties beg (diff-end-of-hunk))))))
 		(unless (file-exists-p base)
 			(user-error "No base copy for %s" path))
 		(with-temp-buffer
@@ -334,27 +347,60 @@ then the edits buffer is refreshed."
 		(when-let* ((buf (find-buffer-visiting base)))
 			(with-current-buffer buf
 				(save-buffer)))
-		(when (and (file-exists-p path)
-				   (equal (with-temp-buffer
-							  (insert-file-contents-literally base)
-							  (buffer-string))
-						  (with-temp-buffer
-							  (insert-file-contents-literally path)
-							  (buffer-string))))
-			(delete-file base))
+		(when (equal (joes-ai--file-text base) (joes-ai--file-text path))
+			(ignore-errors (delete-file (joes-ai--base-path path))))
 		(when-let* ((buf (find-buffer-visiting base)))
 			(kill-buffer buf))
 		(joes-ai-show-edits)
 		(goto-char (point-min))
 		(forward-line (1- line))))
 
+(defun joes-ai--hunk-file-path ()
+	"Return the file path from the `diff' header above the hunk at point."
+	(save-excursion
+		(diff-beginning-of-hunk t)
+		(unless (re-search-backward "^diff \\(.+\\)$" nil t)
+			(user-error "No file header above hunk"))
+		(match-string-no-properties 1)))
+
 (defun joes-ai-revert-edit-hunk ()
-	"Revert the AI edit hunk at point, or the hunks in the region.
-The hunk is reverse-applied to its file, the file is saved, and the
-edits buffer is refreshed."
+	"Revert the AI edit hunk at point.
+A file the AI deleted is recreated from its base copy. Otherwise the hunk is
+reverse-applied with `diff-revert-and-kill-hunk'. If the base copy is empty
+(the file was created by the AI) and the file ends up empty, the file is
+deleted. The base copy is discarded once its file is gone or matches it.
+Signal an error if a region is active. The edits buffer is refreshed."
 	(interactive)
-	(let ((line (line-number-at-pos)))
-		(call-interactively #'diff-revert-and-kill-hunk)
+	(unless (derived-mode-p 'diff-mode)
+		(user-error "Not in an AI edits buffer"))
+	(when (use-region-p)
+		(user-error "Region revert is not supported; move point to a hunk and deactivate the region"))
+	(let* ((line (line-number-at-pos))
+			  (path (joes-ai--hunk-file-path))
+			  (base (joes-ai--base-path path)))
+		(unless (file-exists-p base)
+			(user-error "No base copy for %s" path))
+		(if (not (file-exists-p path))
+			(progn
+				(make-directory (file-name-directory path) t)
+				(copy-file base path nil t)
+				(ignore-errors (delete-file (joes-ai--base-path path))))
+			(diff-revert-and-kill-hunk)
+			(when (and (equal (joes-ai--file-text base) "")
+					  (file-exists-p path)
+					  (equal (joes-ai--file-text path) ""))
+				(delete-file path))
+			(when (or (not (file-exists-p path))
+					  (equal (joes-ai--file-text base) (joes-ai--file-text path)))
+				(ignore-errors (delete-file (joes-ai--base-path path)))))
+		(when-let* ((buf (find-buffer-visiting path)))
+			(with-current-buffer buf
+				(if (file-exists-p path)
+					(revert-buffer t t t)
+					(set-buffer-modified-p nil)
+					(kill-buffer buf))))
+		(when-let* ((buf (find-buffer-visiting base)))
+			(kill-buffer buf))
 		(joes-ai-show-edits)
 		(goto-char (point-min))
 		(forward-line (1- line))))
@@ -370,37 +416,29 @@ edits buffer is refreshed."
 		(setq-local outline-minor-mode-cycle t)
 		(outline-minor-mode 1)))
 
-(defun joes-ai--pending-features ()
-	"Return the feature symbols named by the pending .el files.
-The feature name is assumed to equal the file base name."
-	(delete-dups
-		(mapcar (lambda (path) (intern (file-name-sans-extension (file-name-nondirectory path))))
-			(seq-filter (lambda (path) (string-suffix-p ".el" path))
-				(let ((dir (joes-ai-base-dir)))
-					(when (file-directory-p dir)
-						(mapcar #'joes-ai--base-target
-							(seq-filter #'file-regular-p
-								(directory-files-recursively dir "")))))))))
-
-
-;; Flymake byte-compiles in a child Emacs that never loads this file. The
-;; child is started with a --eval that marks the pending features as provided,
-;; so `require' returns without loading them. Only the child started by
-;; `elisp-flymake-byte-compile' (process name below) is changed.
 (defun joes-ai--flymake-inject-features (orig &rest args)
 	"Run ORIG with ARGS, adding a --eval to the Flymake child command.
 The --eval marks every pending feature as provided.	 Intended as `:around'
 advice on `make-process'."
 	(let ((cmd (plist-get args :command)))
 		(if (and (equal (plist-get args :name) "elisp-flymake-byte-compile")
-				 (member "--batch" cmd))
+				(member "--batch" cmd))
 			(let* ((pos (1+ (cl-position "--batch" cmd :test #'equal)))
-				   (eval-form (format "(dolist (f '%S) (add-to-list 'features f))"
-									(joes-ai--pending-features))))
+					  (dir (joes-ai-base-dir))
+					  (targets (when (file-directory-p dir)
+								   (mapcar #'joes-ai--base-target
+									   (seq-filter #'file-regular-p
+										   (directory-files-recursively dir "")))))
+					  (features (delete-dups
+									(mapcar (lambda (path)
+												(intern (file-name-sans-extension (file-name-nondirectory path))))
+										(seq-filter (lambda (path) (string-suffix-p ".el" path))
+											targets))))
+					  (eval-form (format "(dolist (f '%S) (add-to-list 'features f))" features)))
 				(apply orig (plist-put args :command
-									   (append (seq-take cmd pos)
-											   (list "--eval" eval-form)
-											   (seq-drop cmd pos)))))
+								(append (seq-take cmd pos)
+									(list "--eval" eval-form)
+									(seq-drop cmd pos)))))
 			(apply orig args))))
 
 ;; Trampolines for advised primitives are generated on the fly by native
