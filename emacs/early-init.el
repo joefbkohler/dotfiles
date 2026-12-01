@@ -28,6 +28,7 @@
 (require 'recentf)
 
 (add-to-list 'load-path (expand-file-name "emacs/joes" (xdg-config-home)))
+(add-to-list 'load-path (expand-file-name "emacs/joes/AI" (xdg-config-home)))
 (add-to-list 'exec-path "/usr/local/bin")
 (startup-redirect-eln-cache (expand-file-name "emacs/eln" (xdg-cache-home)))
 
