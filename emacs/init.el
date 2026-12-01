@@ -167,12 +167,12 @@
     (magit-diff-fontify-hunk 'all)
     :init
     (defun joes-git-commit-mode-config ()
-        (joes-keybindings-git-commit)
-        (joes-theme-apply-magit))
+        (joes-keybindings-git-commit))
     :hook (git-commit-mode . joes-git-commit-mode-config)
     :config
     (declare-function magit-auto-revert-mode "magit")
-    (magit-auto-revert-mode -1))
+    (magit-auto-revert-mode -1)
+    (joes-theme-apply-magit))
  
 (use-package flymake
     :config
