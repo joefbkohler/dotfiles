@@ -9,6 +9,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'project)
+(require 'outline)
 
 (gptel-make-tool
 	:name "edit"
@@ -361,7 +362,19 @@ original content against the renamed file, if they differ."
 		   (renames (joes-ai--pair-renames paths))
 		   (buf (get-buffer-create (joes-ai--edits-buffer-name project))))
 		(with-current-buffer buf
-			(let ((inhibit-read-only t))
+			(let ((inhibit-read-only t)
+				  (hidden (save-excursion
+							  (goto-char (point-min))
+							  (let ((path nil)
+									(keys nil))
+								  (while (re-search-forward "^\\(diff \\|@@\\).*$" nil t)
+									  (let* ((line (match-string-no-properties 0))
+											 (key (if (string-prefix-p "diff " line)
+													  (progn (setq path line) line)
+													(concat path "\n" line))))
+										  (when (outline-invisible-p (min (point-max) (line-beginning-position 2)))
+											  (push key keys))))
+								  keys))))
 				(erase-buffer)
 				(dolist (path paths)
 					(let ((from (car (rassoc path renames))))
@@ -381,6 +394,18 @@ original content against the renamed file, if they differ."
 				(font-lock-mode 1)
 				(read-only-mode 1)
 				(joes-ai-edits-mode 1)
+				(save-excursion
+					(goto-char (point-min))
+					(let ((path nil))
+						(while (re-search-forward "^\\(diff \\|@@\\).*$" nil t)
+							(let* ((line (match-string-no-properties 0))
+								   (key (if (string-prefix-p "diff " line)
+											(progn (setq path line) line)
+										  (concat path "\n" line))))
+								(when (member key hidden)
+									(save-excursion
+										(goto-char (match-beginning 0))
+										(outline-hide-entry)))))))
 				(setq joes-ai-project project)
 				(goto-char (point-min))))
 		(if (called-interactively-p 'interactive)
@@ -414,7 +439,7 @@ source of each rename.	The edits buffer is killed."
 	"Reject the AI edits listed in the current edits buffer.
 Every path listed in the buffer, including the source of each rename, is
 restored from its base copy.  A path with an empty base copy was created by
-the AI, and is deleted.  The base copies are deleted, visiting buffers are
+the AI, and is deleted.	 The base copies are deleted, visiting buffers are
 reverted or killed, and the edits buffer is killed."
 	(interactive)
 	(unless joes-ai-edits-mode
@@ -447,8 +472,8 @@ reverted or killed, and the edits buffer is killed."
 On a file header, every change of that file section is reverted.
 Otherwise the hunk is reverse-applied with
 `diff-revert-and-kill-hunk', and if the base copy is empty (the file was
-created by the AI) and the file ends up empty, the file is deleted.  The base
-copy is discarded once its file is gone or matches it.  Signal an error if a
+created by the AI) and the file ends up empty, the file is deleted.	 The base
+copy is discarded once its file is gone or matches it.	Signal an error if a
 region is active.  The edits buffer is refreshed."
 	(interactive)
 	(unless (derived-mode-p 'diff-mode)
