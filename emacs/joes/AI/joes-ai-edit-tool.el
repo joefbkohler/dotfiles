@@ -444,61 +444,104 @@ reverted or killed, and the edits buffer is killed."
 
 (defun joes-ai-revert-edit-hunk ()
 	"Revert the AI edit hunk at point.
-A file the AI deleted is recreated from its base copy.	Otherwise the hunk is
-reverse-applied with `diff-revert-and-kill-hunk'.  If the base copy is empty
-\(the file was created by the AI) and the file ends up empty, the file is
-deleted.  The base copy is discarded once its file is gone or matches it.
-In a rename section, the whole rename is reverted: the old path is restored
-from its base copy, the new path is deleted, and both base copies are
-discarded.	Signal an error if a region is active.	The edits buffer is
-refreshed."
+On a file header, every change of that file section is reverted.
+Otherwise the hunk is reverse-applied with
+`diff-revert-and-kill-hunk', and if the base copy is empty (the file was
+created by the AI) and the file ends up empty, the file is deleted.  The base
+copy is discarded once its file is gone or matches it.  Signal an error if a
+region is active.  The edits buffer is refreshed."
 	(interactive)
 	(unless (derived-mode-p 'diff-mode)
 		(user-error "Not in an AI edits buffer"))
 	(when (use-region-p)
 		(user-error "Region revert is not supported; move point to a hunk and deactivate the region"))
-	(if-let* ((rename (joes-ai--rename-at-point)))
-		(let ((line (line-number-at-pos))
-			  (from (car rename))
-			  (to (cdr rename)))
-			(make-directory (file-name-directory from) t)
-			(copy-file (joes-ai--base-path from) from nil t)
-			(when (file-exists-p to)
-				(delete-file to))
-			(delete-file (joes-ai--base-path from))
-			(ignore-errors (delete-file (joes-ai--base-path to)))
-			(with-demoted-errors "joes-ai: %S"
-				(when-let* ((buf (find-buffer-visiting to)))
-					(with-current-buffer buf
-						(set-visited-file-name from t t)
-						(revert-buffer t t t))))
+	(if (joes-ai--file-header-p)
+		(progn
+			(dolist (path (joes-ai--section-paths))
+				(let ((base (joes-ai--base-path path)))
+					(unless (file-exists-p base)
+						(user-error "No base copy for %s" path))
+					(if (equal (joes-ai--file-text base) "")
+						(when (file-exists-p path)
+							(delete-file path))
+						(make-directory (file-name-directory path) t)
+						(copy-file base path t t))
+					(delete-file base)
+					(joes-ai--sync-visiting-buffers path)))
+			(joes-ai-show-edits)
+			(goto-char (point-min)))
+		(let* ((line (line-number-at-pos))
+			   (path (joes-ai--hunk-file-path))
+			   (base (joes-ai--base-path path)))
+			(unless (file-exists-p base)
+				(user-error "No base copy for %s" path))
+			(if (not (file-exists-p path))
+				(progn
+					(make-directory (file-name-directory path) t)
+					(copy-file base path nil t)
+					(ignore-errors (delete-file (joes-ai--base-path path))))
+				(diff-revert-and-kill-hunk)
+				(when (and (equal (joes-ai--file-text base) "")
+						   (file-exists-p path)
+						   (equal (joes-ai--file-text path) ""))
+					(delete-file path))
+				(when (or (not (file-exists-p path))
+						  (equal (joes-ai--file-text base) (joes-ai--file-text path)))
+					(ignore-errors (delete-file (joes-ai--base-path path)))))
+			(when-let* ((buf (find-buffer-visiting path)))
+				(with-current-buffer buf
+					(if (file-exists-p path)
+						(revert-buffer t t t)
+						(set-buffer-modified-p nil)
+						(kill-buffer buf))))
+			(when-let* ((buf (find-buffer-visiting base)))
+				(kill-buffer buf))
 			(joes-ai-show-edits)
 			(goto-char (point-min))
-			(forward-line (1- line)))
-		(joes-ai--revert-content-hunk)))
+			(forward-line (1- line)))))
 
 (defun joes-ai-accept-edit-hunk ()
 	"Accept the AI edit hunk at point.
-The hunk is applied to the base copy of its file with,
-then the edits buffer is refreshed.
-In a rename section, only the rename is accepted: the original content of
-the old path becomes the base copy of the new path, so content changes remain
-pending as a normal diff of the new path."
+On a file header, every change of that file section is accepted.
+Otherwise the hunk is applied to the base copy of
+its file, then the edits buffer is refreshed."
 	(interactive)
 	(unless (derived-mode-p 'diff-mode)
 		(user-error "Not in an AI edits buffer"))
-	(if-let* ((rename (joes-ai--rename-at-point)))
-		(let ((line (line-number-at-pos))
-			  (from-base (joes-ai--base-path (car rename)))
-			  (to-base (joes-ai--base-path (cdr rename))))
-			(copy-file from-base to-base t t)
-			(delete-file from-base)
-			(when (equal (joes-ai--file-text to-base) (joes-ai--file-text (cdr rename)))
-				(delete-file to-base))
+	(if (joes-ai--file-header-p)
+		(progn
+			(dolist (path (joes-ai--section-paths))
+				(let ((base (joes-ai--base-path path)))
+					(when (file-exists-p base)
+						(delete-file base))))
+			(joes-ai-show-edits)
+			(goto-char (point-min)))
+		(let* ((line (line-number-at-pos))
+			   (path (joes-ai--hunk-file-path))
+			   (base (joes-ai--base-path path))
+			   (hunk (save-excursion
+					   (diff-beginning-of-hunk t)
+					   (let ((beg (point)))
+						   (buffer-substring-no-properties beg (diff-end-of-hunk))))))
+			(unless (file-exists-p base)
+				(user-error "No base copy for %s" path))
+			(with-temp-buffer
+				(insert (format "--- %s\n+++ %s\n" base base) hunk)
+				(diff-mode)
+				(goto-char (point-min))
+				(forward-line 2)
+				(let ((diff-advance-after-apply-hunk nil))
+					(diff-apply-hunk)))
+			(when-let* ((buf (find-buffer-visiting base)))
+				(with-current-buffer buf
+					(save-buffer)))
+			(when (equal (joes-ai--file-text base) (joes-ai--file-text path))
+				(ignore-errors (delete-file (joes-ai--base-path path))))
+			(when-let* ((buf (find-buffer-visiting base)))
+				(kill-buffer buf))
 			(joes-ai-show-edits)
 			(goto-char (point-min))
-			(forward-line (1- line)))
-		(joes-ai--accept-content-hunk)))
+			(forward-line (1- line)))))
 
 (defun joes-ai--similarity (a b)
 	"Return the share of lines strings A and B have in common, from 0.0 to 1.0.
@@ -567,44 +610,26 @@ NEW-NAME instead of the files."
 				(insert "+++ " new-name)
 				(buffer-substring-no-properties beg (point-max))))))
 
-(defun joes-ai--rename-at-point ()
-	"Return (FROM . TO) if point is in a rename section, else nil."
+(defun joes-ai--file-header-p ()
+	"Return non-nil if point is on a file header, outside every hunk.
+The file header is the `diff' line and the `---', `+++', `rename' lines below
+it, before the first `@@' line of the section."
+	(save-excursion
+		(end-of-line)
+		(and (re-search-backward "^\\(?:diff \\|@@\\)" nil t)
+			(looking-at "diff "))))
+
+(defun joes-ai--section-paths ()
+	"Return the paths of the file section at point.
+The result is (PATH) for a content change, or (FROM TO) for a rename."
 	(save-excursion
 		(end-of-line)
 		(when (re-search-backward "^diff \\(.+\\)$" nil t)
 			(let ((to (match-string-no-properties 1)))
 				(forward-line 1)
-				(when (looking-at "rename from \\(.+\\)$")
-					(cons (match-string-no-properties 1) to))))))
-
-(defun joes-ai--accept-content-hunk ()
-	"Accept the content hunk at point, see `joes-ai-accept-edit-hunk'."
-	(let* ((line (line-number-at-pos))
-			  (path (joes-ai--hunk-file-path))
-			  (base (joes-ai--base-path path))
-			  (hunk (save-excursion
-						(diff-beginning-of-hunk t)
-						(let ((beg (point)))
-							(buffer-substring-no-properties beg (diff-end-of-hunk))))))
-		(unless (file-exists-p base)
-			(user-error "No base copy for %s" path))
-		(with-temp-buffer
-			(insert (format "--- %s\n+++ %s\n" base base) hunk)
-			(diff-mode)
-			(goto-char (point-min))
-			(forward-line 2)
-			(let ((diff-advance-after-apply-hunk nil))
-				(diff-apply-hunk)))
-		(when-let* ((buf (find-buffer-visiting base)))
-			(with-current-buffer buf
-				(save-buffer)))
-		(when (equal (joes-ai--file-text base) (joes-ai--file-text path))
-			(ignore-errors (delete-file (joes-ai--base-path path))))
-		(when-let* ((buf (find-buffer-visiting base)))
-			(kill-buffer buf))
-		(joes-ai-show-edits)
-		(goto-char (point-min))
-		(forward-line (1- line))))
+				(if (looking-at "rename from \\(.+\\)$")
+					(list (match-string-no-properties 1) to)
+					(list to))))))
 
 (defun joes-ai--hunk-file-path ()
 	"Return the file path from the `diff' header above the hunk at point."
@@ -613,38 +638,6 @@ NEW-NAME instead of the files."
 		(unless (re-search-backward "^diff \\(.+\\)$" nil t)
 			(user-error "No file header above hunk"))
 		(match-string-no-properties 1)))
-
-(defun joes-ai--revert-content-hunk ()
-	"Revert the content hunk at point, see `joes-ai-revert-edit-hunk'."
-	(let* ((line (line-number-at-pos))
-			  (path (joes-ai--hunk-file-path))
-			  (base (joes-ai--base-path path)))
-		(unless (file-exists-p base)
-			(user-error "No base copy for %s" path))
-		(if (not (file-exists-p path))
-			(progn
-				(make-directory (file-name-directory path) t)
-				(copy-file base path nil t)
-				(ignore-errors (delete-file (joes-ai--base-path path))))
-			(diff-revert-and-kill-hunk)
-			(when (and (equal (joes-ai--file-text base) "")
-					  (file-exists-p path)
-					  (equal (joes-ai--file-text path) ""))
-				(delete-file path))
-			(when (or (not (file-exists-p path))
-					  (equal (joes-ai--file-text base) (joes-ai--file-text path)))
-				(ignore-errors (delete-file (joes-ai--base-path path)))))
-		(when-let* ((buf (find-buffer-visiting path)))
-			(with-current-buffer buf
-				(if (file-exists-p path)
-					(revert-buffer t t t)
-					(set-buffer-modified-p nil)
-					(kill-buffer buf))))
-		(when-let* ((buf (find-buffer-visiting base)))
-			(kill-buffer buf))
-		(joes-ai-show-edits)
-		(goto-char (point-min))
-		(forward-line (1- line))))
 
 (defun joes-ai--flymake-inject-features (orig &rest args)
 	"Run ORIG with ARGS, adding a --eval to the Flymake child command.
