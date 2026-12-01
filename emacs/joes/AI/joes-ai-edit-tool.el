@@ -378,11 +378,14 @@ original content against the renamed file, if they differ."
 								(when-let* ((text (joes-ai--file-diff (joes-ai--base-path path) path path path)))
 									(insert "diff " path "\n" text))))))
 				(diff-mode)
+				(font-lock-mode 1)
 				(read-only-mode 1)
 				(joes-ai-edits-mode 1)
 				(setq joes-ai-project project)
 				(goto-char (point-min))))
-		(pop-to-buffer buf)))
+		(if (called-interactively-p 'interactive)
+			(pop-to-buffer buf)
+			(display-buffer buf))))
 
 (defun joes-ai-accept-all-edits ()
 	"Accept the AI edits listed in the current edits buffer.
