@@ -50,6 +50,7 @@
     completions-detailed t
     imenu-max-item-length nil
     treesit-font-lock-level 4
+    diff-font-lock-syntax 'hunk-also
     split-window-preferred-function #'joes-split-window-skip-leftmost
     ;; Allow flymake to run in my init secondary files.
     ;; It needs to be abbreviated (for reasons) and use file-truename to follow
@@ -162,6 +163,8 @@
 
 (use-package magit
     :commands magit-status
+    :custom
+    (magit-diff-fontify-hunk 'all)
     :init
     (defun joes-git-commit-mode-config ()
         (joes-keybindings-git-commit)
