@@ -87,6 +87,16 @@
 	(set-face-attribute 'font-lock-type-face nil :foreground "#6292A8")
 	(set-face-attribute 'highlight nil :background 'unspecified :weight 'ultra-bold :underline "#FFF")
 
+	;; Diff
+
+	(set-face-attribute 'diff-header nil :background "#2F2F2F")
+	(set-face-attribute 'diff-file-header nil :background "#3F3F3F")
+	(set-face-attribute 'diff-context nil :background "#151515")
+	(set-face-attribute 'diff-removed nil :background "#2F0505")
+	(set-face-attribute 'diff-added nil :background "#052F05")
+	(set-face-attribute 'diff-refine-removed nil :background "#3C0808")
+	(set-face-attribute 'diff-refine-added nil :background "#083F08")
+
 	(set-frame-parameter (selected-frame) 'alpha-background 100)
 	(set-frame-parameter (selected-frame) 'alpha '(100 100)))
 
@@ -128,11 +138,13 @@
 	"Magit colors."
 	(set-face-attribute 'magit-section-highlight nil :background "#262626")
 	(set-face-attribute 'magit-diff-hunk-heading-highlight nil :background "#262626")
-	(set-face-attribute 'magit-diff-context-highlight nil :background "#1F1F1F")
-	(set-face-attribute 'magit-diff-removed nil :background "#5C1313")
-	(set-face-attribute 'magit-diff-added nil :background "#3F5F3F")
-	(set-face-attribute 'magit-diff-removed-highlight nil :background "#6C2323")
-	(set-face-attribute 'magit-diff-added-highlight nil :background "#4F6F4F"))
+	(set-face-attribute 'magit-diff-hunk-heading nil :background 'unspecified :inherit 'diff-header)
+	(set-face-attribute 'magit-diff-file-heading nil :background 'unspecified :inherit 'diff-file-header)
+	(set-face-attribute 'magit-diff-context-highlight nil :background 'unspecified :inherit 'diff-context)
+	(set-face-attribute 'magit-diff-removed nil :background 'unspecified :inherit 'diff-removed)
+	(set-face-attribute 'magit-diff-added nil :background 'unspecified :inherit 'diff-added)
+	(set-face-attribute 'magit-diff-removed-highlight nil :background 'unspecified :inherit 'diff-refine-removed)
+	(set-face-attribute 'magit-diff-added-highlight nil :background 'unspecified :inherit 'diff-refine-added))
 
 (defun joes-theme-set-cursor()
 	"Mouse cursor."
