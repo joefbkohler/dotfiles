@@ -66,6 +66,7 @@
 
 ;; Default minor modes globally pre-loaded
 (minibuffer-depth-indicate-mode 1)
+(savehist-mode 1)
 (column-number-mode 1)
 (global-visual-line-mode 1)
 (show-paren-mode 1)

@@ -32,6 +32,7 @@
 (startup-redirect-eln-cache (expand-file-name "emacs/eln" (xdg-cache-home)))
 
 (setopt recentf-save-file (expand-file-name "emacs/recentf" (xdg-state-home))
+    savehist-file (expand-file-name "emacs/savehist" (xdg-cache-home))
     custom-file (expand-file-name "emacs/emacs-custom.el" (xdg-state-home)))
 
 (let ((autosave-dir (expand-file-name "emacs/autosaves/" (xdg-state-home))))
