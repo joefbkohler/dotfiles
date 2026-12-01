@@ -98,6 +98,56 @@
 					 :type string
 					 :description "Absolute path of the existing file or directory to delete.")))
 
+(gptel-make-tool
+	:name "move_path"
+	:description "Move or rename one existing file, or one directory with all its contents. Fails if the destination already exists. Missing parent directories of the destination are created."
+	:category "filesystem-write"
+	:function (lambda (source-path destination-path)
+				  (condition-case err
+					  (let ((path (directory-file-name (expand-file-name source-path)))
+							(dest (directory-file-name (expand-file-name destination-path)))
+							(base-dir (expand-file-name (joes-ai-base-dir))))
+						  (unless (file-exists-p path)
+							  (error "%s: file does not exist" path))
+						  (when (file-exists-p dest)
+							  (error "%s: destination already exists" dest))
+						  (when (file-in-directory-p dest path)
+							  (error "Refusing to move %s into itself: %s; no files changed" path dest))
+						  (dolist (p (list path dest))
+							  (when (or (file-in-directory-p base-dir p)
+										(file-in-directory-p p base-dir))
+								  (error "Refusing to move %s: it overlaps %s; no files changed" p base-dir)))
+						  (let* ((sources (if (file-directory-p path)
+											  (directory-files-recursively path "")
+											  (list path)))
+								 (targets (mapcar (lambda (file)
+													  (concat dest (substring file (length path))))
+												  sources)))
+							  (mapc #'joes-ai--check-change (append sources targets))
+							  (cl-mapc (lambda (source target)
+										   (when (and (string-suffix-p ".el" target)
+													  (not (string-suffix-p ".el" source)))
+											   (joes-ai--guard-forbidden-forms target (joes-ai--file-text source))))
+									   sources targets)
+							  (joes-ai--record-base (append sources targets))
+							  (make-directory (file-name-directory dest) t)
+							  (rename-file path dest)
+							  (cl-mapc (lambda (source target)
+										   (with-demoted-errors "joes-ai: %S"
+											   (when-let* ((buf (find-buffer-visiting source)))
+												   (with-current-buffer buf
+													   (set-visited-file-name target t t)))))
+									   sources targets))
+						  (ignore-errors (joes-ai-show-edits))
+						  (format "Moved %s to %s." path dest))
+					  (error (format "Error: %s" (error-message-string err)))))
+	:args (list '(:name "source_path"
+					 :type string
+					 :description "Absolute path of the existing file or directory to move.")
+			  '(:name "destination_path"
+				   :type string
+				   :description "Absolute new path of the file or directory. Must not exist.")))
+
 ;; -- Write and Path guards
 
 (defun joes-ai--check-change (path)
@@ -121,7 +171,7 @@ check that PATH, or its nearest existing parent directory, is writable."
 
 (defun joes-ai--sync-visiting-buffers (paths)
 	"Revert each buffer visiting one of PATHS, or kill it if its file is gone.
-PATHS is a file path or a list of file paths. Errors are reported, not
+PATHS is a file path or a list of file paths.  Errors are reported, not
 signalled."
 	(dolist (path (ensure-list paths))
 		(with-demoted-errors "joes-ai: %S"
@@ -158,8 +208,8 @@ copy the file to `<base-dir>/<absolute path>'."
 
 (defun joes-ai--record-base (paths)
 	"Create the base copy of each of PATHS that has none yet.
-PATHS is a file path or a list of file paths. The base copy is a copy of the
-file, or an empty file if the file does not exist. Existing base copies are
+PATHS is a file path or a list of file paths.  The base copy is a copy of the
+file, or an empty file if the file does not exist.	Existing base copies are
 left alone."
 	(dolist (path (ensure-list paths))
 		(let ((base (joes-ai--base-path path)))
@@ -169,7 +219,7 @@ left alone."
 					(copy-file path base nil t)
 					(write-region "" nil base nil 'silent))))))
 
-;; -- Helpers
+;; -- Tool Helpers
 
 (defun joes-ai--replace-text (path old new)
 	"Replace the unique occurrence of OLD with NEW in the current buffer.
@@ -274,36 +324,35 @@ file's base copy is empty, so any forbidden form in it is refused."
 	"Name of the buffer showing the diff of AI edited files.")
 
 (defun joes-ai-show-edits ()
-	"Show the diff of every base file against its current file."
+	"Show the diff of every base file against its current file.
+A deleted file and a created file with similar content are shown as one
+rename section, see `joes-ai--pair-renames'.  The section header names the new
+path, followed by `rename from' and `rename to' lines, and the diff of the
+original content against the renamed file, if they differ."
 	(interactive)
-	(let ((dir (joes-ai-base-dir))
-			 (buf (get-buffer-create joes-ai--edits-buffer-name)))
+	(let* ((dir (joes-ai-base-dir))
+		   (paths (when (file-directory-p dir)
+					  (mapcar #'joes-ai--base-target
+							  (directory-files-recursively dir ""))))
+		   (renames (joes-ai--pair-renames paths))
+		   (buf (get-buffer-create joes-ai--edits-buffer-name)))
 		(with-current-buffer buf
 			(let ((inhibit-read-only t))
 				(erase-buffer)
-				(when (file-directory-p dir)
-					(dolist (base (directory-files-recursively dir ""))
-						(let ((path (joes-ai--base-target base))
-								 (text nil))
-							(with-temp-buffer
-								(diff-no-select base path '("-u" "-N") t (current-buffer))
-								(goto-char (point-min))
-								(when (re-search-forward "^--- " nil t)
-									(let ((beg (match-beginning 0)))
-										;; Drop the trailing "Diff finished" line and its blank line.
-										(when (re-search-forward "^\n?Diff finished" nil t)
-											(delete-region (match-beginning 0) (point-max)))
-										;; Replace the base and temp file names in the headers with PATH.
-										(goto-char beg)
-										(delete-region (point) (line-end-position))
-										(insert "--- " path)
-										(forward-line 1)
-										(delete-region (point) (line-end-position))
-										(insert "+++ " path)
-										(setq text (concat "diff " path "\n"
-													   (buffer-substring-no-properties beg (point-max)))))))
-							(when text
-								(insert text)))))
+				(dolist (path paths)
+					(let ((from (car (rassoc path renames))))
+						(cond
+							(from
+								(insert "diff " path "\n"
+									"rename from " from "\n"
+									"rename to " path "\n"
+									(or (joes-ai--file-diff (joes-ai--base-path from) path from path)
+										"")))
+							;; The source of a rename is shown in the section of its target.
+							((assoc path renames))
+							(t
+								(when-let* ((text (joes-ai--file-diff (joes-ai--base-path path) path path path)))
+									(insert "diff " path "\n" text))))))
 				(diff-mode)
 				(read-only-mode 1)
 				(joes-ai-edits-mode 1)
@@ -321,13 +370,143 @@ file's base copy is empty, so any forbidden form in it is refused."
 			(kill-buffer buf))
 		(message "AI edits accepted.")))
 
-(defun joes-ai-accept-edit-hunk ()
-	"Accept the AI edit hunk at point.
-The hunk is applied to the base copy of its file with,
-then the edits buffer is refreshed."
+(defun joes-ai-revert-edit-hunk ()
+	"Revert the AI edit hunk at point.
+A file the AI deleted is recreated from its base copy.	Otherwise the hunk is
+reverse-applied with `diff-revert-and-kill-hunk'.  If the base copy is empty
+\(the file was created by the AI) and the file ends up empty, the file is
+deleted.  The base copy is discarded once its file is gone or matches it.
+In a rename section, the whole rename is reverted: the old path is restored
+from its base copy, the new path is deleted, and both base copies are
+discarded.	Signal an error if a region is active.	The edits buffer is
+refreshed."
 	(interactive)
 	(unless (derived-mode-p 'diff-mode)
 		(user-error "Not in an AI edits buffer"))
+	(when (use-region-p)
+		(user-error "Region revert is not supported; move point to a hunk and deactivate the region"))
+	(if-let* ((rename (joes-ai--rename-at-point)))
+		(let ((line (line-number-at-pos))
+			  (from (car rename))
+			  (to (cdr rename)))
+			(make-directory (file-name-directory from) t)
+			(copy-file (joes-ai--base-path from) from nil t)
+			(when (file-exists-p to)
+				(delete-file to))
+			(delete-file (joes-ai--base-path from))
+			(ignore-errors (delete-file (joes-ai--base-path to)))
+			(with-demoted-errors "joes-ai: %S"
+				(when-let* ((buf (find-buffer-visiting to)))
+					(with-current-buffer buf
+						(set-visited-file-name from t t)
+						(revert-buffer t t t))))
+			(joes-ai-show-edits)
+			(goto-char (point-min))
+			(forward-line (1- line)))
+		(joes-ai--revert-content-hunk)))
+
+(defun joes-ai-accept-edit-hunk ()
+	"Accept the AI edit hunk at point.
+The hunk is applied to the base copy of its file with,
+then the edits buffer is refreshed.
+In a rename section, only the rename is accepted: the original content of
+the old path becomes the base copy of the new path, so content changes remain
+pending as a normal diff of the new path."
+	(interactive)
+	(unless (derived-mode-p 'diff-mode)
+		(user-error "Not in an AI edits buffer"))
+	(if-let* ((rename (joes-ai--rename-at-point)))
+		(let ((line (line-number-at-pos))
+			  (from-base (joes-ai--base-path (car rename)))
+			  (to-base (joes-ai--base-path (cdr rename))))
+			(copy-file from-base to-base t t)
+			(delete-file from-base)
+			(when (equal (joes-ai--file-text to-base) (joes-ai--file-text (cdr rename)))
+				(delete-file to-base))
+			(joes-ai-show-edits)
+			(goto-char (point-min))
+			(forward-line (1- line)))
+		(joes-ai--accept-content-hunk)))
+
+(defun joes-ai--similarity (a b)
+	"Return the share of lines strings A and B have in common, from 0.0 to 1.0.
+Lines are compared as a multiset, so order does not matter.	 The share is
+taken over the longer of the two."
+	(if (equal a b)
+		1.0
+		(let ((lines-a (split-string a "\n"))
+			  (lines-b (split-string b "\n"))
+			  (counts (make-hash-table :test #'equal))
+			  (common 0))
+			(dolist (line lines-a)
+				(puthash line (1+ (gethash line counts 0)) counts))
+			(dolist (line lines-b)
+				(let ((n (gethash line counts 0)))
+					(when (> n 0)
+						(puthash line (1- n) counts)
+						(setq common (1+ common)))))
+			(/ (float common) (max (length lines-a) (length lines-b))))))
+
+(defun joes-ai--pair-renames (paths)
+	"Return the renames among PATHS as an alist of (FROM . TO).
+PATHS are the targets of the base copies.  FROM is a deleted file: it has a
+base copy but no longer exists.	 TO is a created file: it exists and its base
+copy is empty.	Each created file is paired with the unpaired deleted file
+whose original content is most similar, if at least half of their lines are
+shared, see `joes-ai--similarity'."
+	(let ((deleted (mapcar (lambda (path)
+							   (cons path (joes-ai--file-text (joes-ai--base-path path))))
+						   (seq-remove #'file-exists-p paths)))
+		  (renames nil))
+		(dolist (to paths)
+			(when (and (file-regular-p to)
+					   (equal (joes-ai--file-text (joes-ai--base-path to)) ""))
+				(let ((text (joes-ai--file-text to))
+					  (best nil)
+					  (best-score nil))
+					(dolist (entry deleted)
+						(let ((score (joes-ai--similarity (cdr entry) text)))
+							(when (and (>= score 0.5)
+									   (or (null best-score) (> score best-score)))
+								(setq best entry
+									  best-score score))))
+					(when best
+						(push (cons (car best) to) renames)
+						(setq deleted (delq best deleted))))))
+		(nreverse renames)))
+
+(defun joes-ai--file-diff (old new old-name new-name)
+	"Return the unified diff of file OLD against file NEW, or nil if equal.
+A missing file is treated as empty.	 The header lines name OLD-NAME and
+NEW-NAME instead of the files."
+	(with-temp-buffer
+		(diff-no-select old new '("-u" "-N") t (current-buffer))
+		(goto-char (point-min))
+		(when (re-search-forward "^--- " nil t)
+			(let ((beg (match-beginning 0)))
+				;; Drop the trailing "Diff finished" line and its blank line.
+				(when (re-search-forward "^\n?Diff finished" nil t)
+					(delete-region (match-beginning 0) (point-max)))
+				(goto-char beg)
+				(delete-region (point) (line-end-position))
+				(insert "--- " old-name)
+				(forward-line 1)
+				(delete-region (point) (line-end-position))
+				(insert "+++ " new-name)
+				(buffer-substring-no-properties beg (point-max))))))
+
+(defun joes-ai--rename-at-point ()
+	"Return (FROM . TO) if point is in a rename section, else nil."
+	(save-excursion
+		(end-of-line)
+		(when (re-search-backward "^diff \\(.+\\)$" nil t)
+			(let ((to (match-string-no-properties 1)))
+				(forward-line 1)
+				(when (looking-at "rename from \\(.+\\)$")
+					(cons (match-string-no-properties 1) to))))))
+
+(defun joes-ai--accept-content-hunk ()
+	"Accept the content hunk at point, see `joes-ai-accept-edit-hunk'."
 	(let* ((line (line-number-at-pos))
 			  (path (joes-ai--hunk-file-path))
 			  (base (joes-ai--base-path path))
@@ -363,18 +542,8 @@ then the edits buffer is refreshed."
 			(user-error "No file header above hunk"))
 		(match-string-no-properties 1)))
 
-(defun joes-ai-revert-edit-hunk ()
-	"Revert the AI edit hunk at point.
-A file the AI deleted is recreated from its base copy. Otherwise the hunk is
-reverse-applied with `diff-revert-and-kill-hunk'. If the base copy is empty
-(the file was created by the AI) and the file ends up empty, the file is
-deleted. The base copy is discarded once its file is gone or matches it.
-Signal an error if a region is active. The edits buffer is refreshed."
-	(interactive)
-	(unless (derived-mode-p 'diff-mode)
-		(user-error "Not in an AI edits buffer"))
-	(when (use-region-p)
-		(user-error "Region revert is not supported; move point to a hunk and deactivate the region"))
+(defun joes-ai--revert-content-hunk ()
+	"Revert the content hunk at point, see `joes-ai-revert-edit-hunk'."
 	(let* ((line (line-number-at-pos))
 			  (path (joes-ai--hunk-file-path))
 			  (base (joes-ai--base-path path)))
