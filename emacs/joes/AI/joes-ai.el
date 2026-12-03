@@ -37,10 +37,6 @@
 Must have openai compatible FIM support."
 	:type 'string)
 
-(defcustom joes-ai-commit-message-model 'qwen3.5-no-reasoning
-	"Model for the `commit-message' preset.	 nil uses the default `gptel-model'."
-	:type '(choice (const :tag "Default model" nil) symbol))
-
 ;; --- GPTEL configuration ---
 
 (require 'gptel)

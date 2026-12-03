@@ -139,11 +139,21 @@ System packages directory are %s
 					package-user-dir
 					package-directory-list)))
 
-(defvar joes-ai-commit-message-model nil)
+(defcustom joes-ai-commit-message-model (concat gptel-model "-no-reasoning")
+	"Model for the `commit-message' preset.	 Nil uses the default `gptel-model'."
+	:type '(choice (const :tag "Default model" nil) symbol)
+	:group 'joe)
+
+(defcustom joes-ai-commit-message-backend nil
+	"Backend for the `commit-message' preset.  Nil uses the default `gptel-backend'."
+	:type 'sexp
+	:group 'joe)
+
 (gptel-make-preset 'commit-message
 	:tools nil
 	:use-context 'system
 	:include-reasoning nil
+	:backend (or joes-ai-commit-message-backend (default-value 'gptel-backend))
 	:model (or joes-ai-commit-message-model (default-value 'gptel-model))
 	:system (joes-ai--system-append "\n## Commit Message Instructions
 * Be concise and direct. Focus on the WHAT, not the WHY.
