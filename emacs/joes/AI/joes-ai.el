@@ -265,10 +265,6 @@ The chat buffer's project is the current buffer's project."
 
 ;; --- End of configuration ---
 
-(when mcp-hub-servers
-	(gptel-mcp-connect nil t t))
-
-
 (provide 'joes-ai)
 
 ;;; joes-ai.el ends here
