@@ -37,23 +37,9 @@
 Must have openai compatible FIM support."
 	:type 'string)
 
-(defcustom joes-ai-commit-message-model nil
+(defcustom joes-ai-commit-message-model 'qwen3.5-no-reasoning
 	"Model for the `commit-message' preset.	 nil uses the default `gptel-model'."
-	:type '(choice (const :tag "Default chat model" nil) symbol))
-
-(defcustom joes-ai-reasoning-off-function
-	(lambda ()
-		'(:chat_template_kwargs (:enable_thinking :json-false)))
-	"Function returning request params that disable or minimize chat model reasoning.
-Called with no arguments.  Return nil to send nothing."
-	:type 'function)
-
-(defcustom joes-ai-reasoning-on-function
-	(lambda ()
-		'(:chat_template_kwargs (:enable_thinking t)))
-	"Function returning request params that enable chat model reasoning.
-Called with no arguments.  Return nil to send nothing."
-	:type 'function)
+	:type '(choice (const :tag "Default model" nil) symbol))
 
 ;; --- GPTEL configuration ---
 
@@ -79,10 +65,18 @@ Called with no arguments.  Return nil to send nothing."
 		:host "localhost:11434"
 		:endpoint "/v1/chat/completions"
 		:key nil
+		:request-params '(:reasoning_effort "none" :max_tokens 32000 :drop_params t)
 		:models '((qwen3.5
-				   :capabilities (media tool-use json url)
-				   :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp" "application/pdf"))
-				  qwen2.5-coder)))
+					  :capabilities (media tool-use json url)
+					  :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp" "application/pdf"))
+					 (qwen3.5-no-reasoning
+						 :capabilities (media tool-use json url)
+						 :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp" "application/pdf")
+						 :request-params (:model "global.anthropic.claude-haiku-5-5"
+											 :reasoning_effort "none"
+											 :max_tokens 32000
+											 :drop_params t))
+					 qwen2.5-coder)))
 
 (setq gptel-backend joes-ai-localhost-backend)
 (setq-default gptel-model 'qwen3.5)

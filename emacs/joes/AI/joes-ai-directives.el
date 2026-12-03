@@ -96,16 +96,9 @@ Use available tools to confirm temporal information that were not provided. You 
 	"Return the default system directive string."
 	(concat (alist-get 'default gptel-directives) (joes-ai--project-info) (joes-ai--os-info)))
 
-(gptel-make-preset 'disable-thinking
-	:temperature 1.0
-	:system #'joes-ai--default-system-message
-	:tools nil
-	:request-params '(:eval joes-ai-chat-reasoning-off))
-
 (gptel-make-preset 'chat
 	:tools '("web" "filesystem-read" "filesystem-write")
 	:system #'joes-ai--default-system-message
-	:request-params '(:eval joes-ai-chat-reasoning-on)
 	:temperature 1.0)
 
 (gptel-make-preset 'programming
@@ -148,7 +141,7 @@ System packages directory are %s
 
 (defvar joes-ai-commit-message-model nil)
 (gptel-make-preset 'commit-message
-	:parents 'disable-thinking
+	:tools nil
 	:use-context 'system
 	:include-reasoning nil
 	:model (or joes-ai-commit-message-model (default-value 'gptel-model))
