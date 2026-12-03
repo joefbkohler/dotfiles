@@ -178,6 +178,7 @@
     :hook (git-commit-mode . joes-git-commit-mode-config)
     :config
     (declare-function magit-auto-revert-mode "magit")
+    (setq magit-save-repository-buffers nil)
     (magit-auto-revert-mode -1)
     (joes-theme-apply-magit))
  
