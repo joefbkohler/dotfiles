@@ -116,7 +116,11 @@
         (locate-user-emacs-file "transient-values.el")))
 
 (use-package gptel
-    :hook (gptel-mode . joes-gptel-mode-config))
+    :hook (gptel-mode . joes-gptel-mode-config)
+    :config
+    (defvar gptel--openai-oauth-token-file)
+    (setq gptel--openai-oauth-token-file
+        (expand-file-name "gptel/openai-oauth-token" (xdg-cache-home))))
 
 (use-package joes-ai
     :commands (joes-ai-preload-local-models joes-ai-gptel)
