@@ -120,10 +120,10 @@ Disable if too many characters in buffer."
 	"Initialize chat and completion models.	 Depends on llm servers being up."
 	(interactive)
 	(let* ((backend joes-ai-localhost-backend)
-		   (protocol (gptel-backend-protocol backend))
-		   (endpoint (gptel-backend-endpoint backend))
-		   (host (concat protocol "://%s" endpoint))
-		   (body "{\"reset\": true,\"messages\":[{\"role\":\"user\",\"content\":\"\"}],\"model\": \"%s\"}"))
+			  (protocol (gptel-backend-protocol backend))
+			  (endpoint (gptel-backend-endpoint backend))
+			  (host (concat protocol "://%s" endpoint))
+			  (body "{\"reset\": true,\"messages\":[{\"role\":\"user\",\"content\":\"\"}],\"model\": \"%s\"}"))
 		(dolist (model (gptel-backend-models backend))
 			(let ((name (symbol-name (if (consp model) (car model) model))))
 				(plz 'post
@@ -155,9 +155,9 @@ Disable if too many characters in buffer."
 	"Add files with specific ext in dir to `gptel-context'."
 	(interactive)
 	(when-let* ((project (project-current))
-				  (dir (read-directory-name "Choose directory to add: "))
-				  (ext (read-string "File extension: "
-						   (file-name-extension (buffer-file-name)))))
+				   (dir (read-directory-name "Choose directory to add: "))
+				   (ext (read-string "File extension: "
+							(file-name-extension (buffer-file-name)))))
 		(declare-function project-files "project")
 		(dolist (file (project-files project (list dir)))
 			(when (string= (file-name-extension file) ext)
@@ -168,12 +168,55 @@ Disable if too many characters in buffer."
 
 (defcustom joes-ai-gptel-preset-alist
 	'((emacs-lisp-mode . emacs)
-		(prog-mode . programming))
+		 (prog-mode . programming))
 	"Alist mapping major modes to gptel presets, used by `joes-ai-gptel'.
 Entries are checked in order with `derived-mode-p', so list more specific
 modes first."
 	:type '(alist :key-type symbol :value-type symbol)
 	:group 'joe)
+
+(defun joes-ai--read-backend-model ()
+	"Read a gptel backend/model pair, defaulting to the current pair.
+Return a list of the selected backend and model."
+	(let* ((default (concat (gptel-backend-name gptel-backend) ":"
+						(gptel--model-name gptel-model)))
+			  (choices (mapcan (lambda (backend-entry)
+								   (let* ((backend (cdr backend-entry))
+											 (backend-name (gptel-backend-name backend)))
+									   (mapcar (lambda (model)
+												   (list (concat backend-name ":" (gptel--model-name model))
+													   backend model))
+										   (gptel-backend-models backend))))
+						   gptel--known-backends))
+			  (completion-extra-properties
+				  (list :group-function
+					  (lambda (candidate transform)
+						  (if transform
+							  candidate
+							  (gptel-backend-name (cadr (assoc candidate choices))))))))
+		;; Keep the current pair available even if it is not registered.
+		(unless (seq-some (lambda (entry)
+							  (and (eq (cadr entry) gptel-backend)
+								  (equal (car entry) default)))
+					choices)
+			(push (list default gptel-backend gptel-model) choices))
+		(cdr (assoc (completing-read "Backend/model: " choices nil t nil nil default)
+				 choices))))
+
+(defun joes-ai-gptel-preset-buffer-local (preset)
+	"Apply gptel PRESET to the current buffer only."
+	(interactive
+		(list (intern (completing-read "Load preset: " gptel--known-presets nil t))))
+	(gptel-preset preset
+		(lambda (sym val)
+			(set (make-local-variable sym) val))))
+
+(defun joes-ai-gptel-model-buffer-local ()
+	"Select a gptel backend and model for the current buffer only."
+	(interactive)
+	(pcase-let ((`(,backend ,model) (joes-ai--read-backend-model)))
+		(setq-local gptel-backend backend
+			gptel-model model)))
 
 (defun joes-ai-gptel ()
 	"Open a gptel AI buffer.
@@ -182,35 +225,40 @@ prompt for one of them to open in a gptel AI buffer.  Input that does not
 match a .gptel file creates a new gptel chat buffer with that input as name.
 The default name is \"<backend>: <project>\", or \"<backend>\" without a project.
 Without .gptel files, a new gptel chat buffer is created with the default name.
+For a new chat, prompt for a buffer-local backend and model, defaulting to
+`gptel-backend' and `gptel-model' in the calling buffer.
 The chat buffer's project is the current buffer's project."
 	(interactive)
 	(let* ((project (project-current nil))
-		   (default-name (format "%s%s"
-								 (gptel-backend-name gptel-backend)
-								 (if project (format ": %s" (project-name project)) "")))
-		   (files (and project
-					   (directory-files-recursively (project-root project) "\\.gptel\\'")))
-		   (root (and project (project-root project)))
-		   (candidates (mapcar (lambda (file)
-								 (cons (file-relative-name file root) file))
-							   files))
-		   (choice (and files
-						(completing-read "Open gptel file or new buffer name: "
-										 (mapcar #'car candidates) nil nil nil nil default-name)))
-		   (file (and choice (cdr (assoc choice candidates))))
-		   (preset (or (and (buffer-file-name)
-							(cdr (seq-find (lambda (entry) (derived-mode-p (car entry)))
-										   joes-ai-gptel-preset-alist)))
-					   'chat))
-		   (name (if (and choice (not (string-empty-p choice)))
-					 choice
-				   default-name))
-		   (buffer (if file
-					   (find-file-noselect file)
-					   (gptel (generate-new-buffer-name name)))))
+			  (default-name (format "%s%s"
+								(gptel-backend-name gptel-backend)
+								(if project (format ": %s" (project-name project)) "")))
+			  (files (and project
+						 (directory-files-recursively (project-root project) "\\.gptel\\'")))
+			  (root (and project (project-root project)))
+			  (candidates (mapcar (lambda (file)
+									  (cons (file-relative-name file root) file))
+							  files))
+			  (choice (and files
+						  (completing-read "Open gptel file or new buffer name: "
+							  (mapcar #'car candidates) nil nil nil nil default-name)))
+			  (file (and choice (cdr (assoc choice candidates))))
+			  (preset (or (and (buffer-file-name)
+							  (cdr (seq-find (lambda (entry) (derived-mode-p (car entry)))
+									   joes-ai-gptel-preset-alist)))
+						  'chat))
+			  (name (if (and choice (not (string-empty-p choice)))
+						choice
+						default-name))
+			  (backend-model (unless file (joes-ai--read-backend-model)))
+			  (buffer (if file
+						  (find-file-noselect file)
+						  (gptel (generate-new-buffer-name name)))))
 		(with-current-buffer buffer
 			(unless file
-				(gptel-preset preset (lambda (sym val) (set (make-local-variable sym) val))))
+				(gptel-preset preset (lambda (sym val) (set (make-local-variable sym) val)))
+				(setq-local gptel-backend (car backend-model)
+					gptel-model (cadr backend-model)))
 			(setq joes-ai-project project))
 		(pop-to-buffer buffer)
 		buffer))
@@ -220,7 +268,6 @@ The chat buffer's project is the current buffer's project."
 (when mcp-hub-servers
 	(gptel-mcp-connect nil t t))
 
-(joes-keybinding-ai)
 
 (provide 'joes-ai)
 

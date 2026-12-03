@@ -323,7 +323,7 @@ file's base copy is empty, so any forbidden form in it is refused."
 ;; -- Review commands
 
 (defvar-keymap joes-ai-edits-mode-map
-	:doc "Keymap for `joes-ai-edits-mode'.	Keys are set in `joes-keybinding-ai'.")
+	:doc "Keymap for `joes-ai-edits-mode'.")
 
 (define-minor-mode joes-ai-edits-mode
 	"Minor mode for the AI edits diff buffer."

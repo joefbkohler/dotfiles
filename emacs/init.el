@@ -130,8 +130,11 @@
         "Load `joes-ai' before running gptel commands."
         (require 'joes-ai))
     (declare-function joes-ai-require "joes-ai")
+    (declare-function joes-keybinding-ai "joes-keybindings")
     (advice-add 'gptel :before #'joes-ai-require)
-    (advice-add 'gptel-menu :before #'joes-ai-require))
+    (advice-add 'gptel-menu :before #'joes-ai-require)
+    :config
+    (joes-keybinding-ai))
 
 ;; Useful to get the environment variables, only run in OSX
 (use-package exec-path-from-shell

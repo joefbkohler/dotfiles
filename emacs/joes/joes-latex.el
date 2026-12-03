@@ -25,7 +25,6 @@
 
 (require 'tex-mode)
 (require 'joes-utils)
-(require 'joes-keybindings)
 (require 'project)
 
 (defun joes-latex-find-main-file()
