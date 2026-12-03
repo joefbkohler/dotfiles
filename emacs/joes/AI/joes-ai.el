@@ -28,22 +28,6 @@
 	"My little modifications."
 	:group 'convenience)
 
-(defcustom joes-ai-chat-host "localhost:11434"
-	"Chat models host address with port."
-	:type 'string)
-
-(defcustom joes-ai-chat-protocol "http"
-	"Chat models protocol."
-	:type 'string)
-
-(defcustom joes-ai-chat-endpoint "/v1/chat/completions"
-	"Chat models API endpoint path."
-	:type 'string)
-
-(defcustom joes-ai-chat-key nil
-	"Chat models API key.	Either a string, or a function returning one."
-	:type '(choice (const nil) string function))
-
 (defcustom joes-ai-completion-host "localhost:11434"
 	"Completion models host address with port."
 	:type 'string)
@@ -53,28 +37,23 @@
 Must have openai compatible FIM support."
 	:type 'string)
 
-(defcustom joes-ai-chat-models '((qwen3.5
-									 :capabilities (media tool-use json url)
-									 :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp" "application/pdf"))
-									qwen2.5-coder)
-	"Chat models.  Models for more complex tasks."
-	:type '(list (string)))
-
 (defcustom joes-ai-commit-message-model nil
 	"Model for the `commit-message' preset.	 nil uses the default `gptel-model'."
 	:type '(choice (const :tag "Default chat model" nil) symbol))
 
-(defcustom joes-ai-chat-reasoning-off
-	'(:chat_template_kwargs (:enable_thinking :json-false))
-	"Request params sent to disable or minimize chat model reasoning.
-nil sends nothing."
-	:type '(choice (const nil) plist))
+(defcustom joes-ai-reasoning-off-function
+	(lambda ()
+		'(:chat_template_kwargs (:enable_thinking :json-false)))
+	"Function returning request params that disable or minimize chat model reasoning.
+Called with no arguments.  Return nil to send nothing."
+	:type 'function)
 
-(defcustom joes-ai-chat-reasoning-on
-	'(:chat_template_kwargs (:enable_thinking t))
-	"Request params sent to enable chat model reasoning.
-nil sends nothing."
-	:type '(choice (const nil) plist))
+(defcustom joes-ai-reasoning-on-function
+	(lambda ()
+		'(:chat_template_kwargs (:enable_thinking t)))
+	"Function returning request params that enable chat model reasoning.
+Called with no arguments.  Return nil to send nothing."
+	:type 'function)
 
 ;; --- GPTEL configuration ---
 
@@ -89,20 +68,24 @@ nil sends nothing."
 
 (setq gptel-default-mode #'org-mode)
 (setq gptel-expert-commands t)
-(setq-default gptel-model
-	(let ((model (car joes-ai-chat-models))) ;; Default to the first model
-		(if (consp model)					 ;; Check if the model is a list eg. (qwen3.5 . capabilities)
-			(car model)
-			model)))
 
-(setq gptel-backend
-	(gptel-make-openai "ai-chat"
+(defvar joes-ai-localhost-backend nil
+	"The default gptel backend for the local OpenAI-compatible server.")
+
+(setq joes-ai-localhost-backend
+	(gptel-make-openai "localhost"
 		:stream t
-		:protocol joes-ai-chat-protocol
-		:host joes-ai-chat-host
-		:endpoint joes-ai-chat-endpoint
-		:key joes-ai-chat-key
-		:models joes-ai-chat-models))
+		:protocol "http"
+		:host "localhost:11434"
+		:endpoint "/v1/chat/completions"
+		:key nil
+		:models '((qwen3.5
+				   :capabilities (media tool-use json url)
+				   :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp" "application/pdf"))
+				  qwen2.5-coder)))
+
+(setq gptel-backend joes-ai-localhost-backend)
+(setq-default gptel-model 'qwen3.5)
 
 ;; --- Minuet configuration ---
 
@@ -146,13 +129,15 @@ Disable if too many characters in buffer."
 (defun joes-ai-preload-local-models ()
 	"Initialize chat and completion models.	 Depends on llm servers being up."
 	(interactive)
-	(let ((host
-			  (concat joes-ai-chat-protocol "://%s" joes-ai-chat-endpoint))
-			 (body "{\"reset\": true,\"messages\":[{\"role\":\"user\",\"content\":\"\"}],\"model\": \"%s\"}"))
-		(dolist (model joes-ai-chat-models)
+	(let* ((backend joes-ai-localhost-backend)
+		   (protocol (gptel-backend-protocol backend))
+		   (endpoint (gptel-backend-endpoint backend))
+		   (host (concat protocol "://%s" endpoint))
+		   (body "{\"reset\": true,\"messages\":[{\"role\":\"user\",\"content\":\"\"}],\"model\": \"%s\"}"))
+		(dolist (model (gptel-backend-models backend))
 			(let ((name (symbol-name (if (consp model) (car model) model))))
 				(plz 'post
-					(format host joes-ai-chat-host)
+					(format host (gptel-backend-host backend))
 					:body (format body name)
 					:then (lambda (_) (message "%s:%s" "Loaded Chat Model" name)))))
 		(plz 'post
