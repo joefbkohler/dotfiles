@@ -1,4 +1,5 @@
 *.extmap
+*.gptel
 emacs/local.el
 emacs/early-local.el
 emacs/eln-cache
