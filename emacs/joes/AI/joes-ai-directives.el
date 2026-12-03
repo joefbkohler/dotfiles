@@ -201,6 +201,30 @@ You're in Planning mode! You can't write to files or modify the system. When a t
 			(string-search joes-ai-planning-instructions
 				(if (functionp gptel-system-prompt) (funcall gptel-system-prompt) gptel-system-prompt))))
 
+(defvar-local joes-ai--planning-save-state nil
+	"Non-nil when planning was disabled temporarily for saving.")
+
+(defun joes-ai--disable-planning-before-save ()
+	"Disable planning before saving a .gptel file."
+	(message "tools before gptel save: %S"
+		 (mapcar #'gptel-tool-name gptel-tools))
+	(when (and buffer-file-name
+			(string-match-p "\\.gptel\\'" buffer-file-name)
+			(joes-ai--planning-saved-p))
+		(setq joes-ai--planning-save-state t)
+		(joes-ai-toggle-planning)
+		(message "tools after disabling planning: %S"
+		   (mapcar #'gptel-tool-name gptel-tools))))
+
+(defun joes-ai--restore-planning-after-save ()
+	"Restore planning after saving when it was enabled before save."
+	(when joes-ai--planning-save-state
+		(setq joes-ai--planning-save-state nil)
+		(joes-ai-toggle-planning)))
+
+(add-hook 'gptel-save-state-hook #'joes-ai--disable-planning-before-save)
+(add-hook 'after-save-hook #'joes-ai--restore-planning-after-save)
+
 (defun joes-ai-toggle-planning ()
 	"Toggle the planning state in the current buffer's gptel session.
 When off, save the system message and tools, then append the planning
