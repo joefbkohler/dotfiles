@@ -93,7 +93,7 @@
 
 (setq use-package-compute-statistics t)
 
-(use-package joes-major-modes
+(use-package joes-modes-configs
     :demand t)
 
 (use-package joes-ispell)
@@ -124,7 +124,7 @@
 
 (use-package joes-ai
     :commands (joes-ai-preload-local-models joes-ai-gptel)
-    :mode ("\\.gptel\\'" . (lambda () (org-mode) (gptel-mode 1)))
+    :mode ("\\.gptel\\'" . joes-ai-gptel-file-mode)
     :init
     (defun joes-ai-require (&rest _)
         "Load `joes-ai' before running gptel commands."

@@ -45,6 +45,7 @@ Must have openai compatible FIM support."
 (require 'gptel-openai)
 (require 'gptel-request)
 (require 'gptel-context)
+(require 'joes-ai-tools)
 (require 'joes-ai-directives)
 (require 'joes-ai-headerline)
 
@@ -262,6 +263,12 @@ The chat buffer's project is the current buffer's project."
 			(setq joes-ai-project project))
 		(pop-to-buffer buffer)
 		buffer))
+
+;;;###autoload
+(defun joes-ai-gptel-file-mode ()
+	"Major mode for `.gptel' files: `org-mode' with `gptel-mode' enabled."
+	(org-mode)
+	(gptel-mode 1))
 
 ;; --- End of configuration ---
 

@@ -1,4 +1,4 @@
-;;; joes-major-modes.el --- prog modes configs and hooks	-*- lexical-binding: t; -*-
+;;; joes-modes-configs.el --- prog modes configs and hooks	-*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2025  Joe Köhler
 
@@ -132,5 +132,5 @@
 (add-hook 'latex-mode-hook #'joes-latex-mode-config)
 (add-hook 'org-mode-hook  #'joes-org-mode-config)
 
-(provide 'joes-major-modes)
-;;; joes-major-modes.el ends here
+(provide 'joes-modes-configs)
+;;; joes-modes-configs.el ends here
