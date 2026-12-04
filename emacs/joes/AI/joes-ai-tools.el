@@ -20,6 +20,8 @@
 ;;; Commentary:
 ;;; Code:
 
+(require 'project)
+
 (require 'gptel)
 (require 'joes-utils)
 (require 'xdg)
@@ -83,12 +85,16 @@ Avoids context overloading.	 nil means no limit."
 
 (gptel-make-tool
 	:name "find_files"
-	:description "Find files whose names match a regexp under a directory. Returns a list of absolute file paths."
+	:description "Find files whose names match a regexp under a directory.
+Returns (:result STRING :agents-md STRING). :result contains the matching
+absolute paths. :agents-md contains newly discovered project guidance, or
+an empty string if none was found."
 	:category "filesystem-read"
 	:function (lambda (directory regexp)
-				  (let ((files (directory-files-recursively
-								   (expand-file-name directory) regexp nil t)))
-					  (mapconcat #'identity files "\n")))
+				  (let* ((directory (expand-file-name directory))
+							(files (directory-files-recursively directory regexp nil t)))
+					  (joes-ai--append-agents-md
+						  (mapconcat #'identity files "\n") directory)))
 	:args (list '(:name "directory"
 					 :type string
 					 :description "Directory to search in.")
@@ -98,20 +104,30 @@ Avoids context overloading.	 nil means no limit."
 
 (gptel-make-tool
 	:name "rgrep"
-	:description "Search files under a directory for a regexp. Return file path, line, and text of matches."
+	:description "Search files under a directory for a regexp.
+Returns (:result STRING :agents-md STRING). :result contains the match count
+and matching paths, line numbers, and text. :agents-md contains newly
+discovered project guidance, or an empty string if none was found."
 	:category "filesystem-read"
 	:async t
 	:function (lambda (callback directory regexp file-glob)
-				  (let* ((default-directory (expand-file-name directory))
-						 (buffer-name (generate-new-buffer-name "*rgrep-ai*"))
-						 (compilation-buffer-name-function (lambda (_mode) buffer-name)))
+				  (let* ((directory (expand-file-name directory))
+							(default-directory (file-name-as-directory directory))
+							(chat (current-buffer))
+							(buffer-name (generate-new-buffer-name "*rgrep-ai*"))
+							(compilation-buffer-name-function (lambda (_mode) buffer-name)))
 					  (save-window-excursion
 						  (joes-compilation-buffer-async
 							  (lambda (buf)
-								  (funcall callback (joes-rgrep-extract-matches buf))
-								  (kill-buffer buf))
+								  (unwind-protect
+									  (when (buffer-live-p chat)
+										  (with-current-buffer chat
+											  (funcall callback
+												  (joes-ai--append-agents-md
+													  (joes-rgrep-extract-matches buf) directory))))
+									  (kill-buffer buf)))
 							  buffer-name)
-						  (rgrep regexp file-glob default-directory))))
+						  (rgrep regexp file-glob directory))))
 	:args (list '(:name "directory"
 					 :type string
 					 :description "Directory to search in.")
@@ -124,23 +140,30 @@ Avoids context overloading.	 nil means no limit."
 
 (gptel-make-tool
 	:name "read_file"
-	:description "Visit a file and return its contents. If start-line and end-line are given (1-based, inclusive), return only those lines."
+	:description "Visit a file and read its contents.
+Returns (:result STRING :agents-md STRING). :result contains the requested
+file contents, limited to the given lines (1-based, inclusive) if specified.
+:agents-md contains newly discovered project guidance, or an empty string
+if none was found."
 	:category "filesystem-read"
 	:function (lambda (file-path &optional start-line end-line)
-				  (with-current-buffer (find-file-noselect (expand-file-name file-path))
-					  (if (not (or start-line end-line))
-						  (buffer-substring-no-properties (point-min) (point-max))
-						  (let ((start-point (save-excursion
-												 (goto-char (point-min))
-												 (forward-line (1- (or start-line 1)))
-												 (point)))
-								   (end-point (if end-line
-												  (save-excursion
-													  (goto-char (point-min))
-													  (forward-line (1- end-line))
-													  (line-end-position))
-												  (point-max))))
-							  (buffer-substring-no-properties start-point end-point)))))
+				  (let* ((file-path (expand-file-name file-path))
+							(contents
+								(with-current-buffer (find-file-noselect file-path)
+									(if (not (or start-line end-line))
+										(buffer-substring-no-properties (point-min) (point-max))
+										(let ((start-point (save-excursion
+															   (goto-char (point-min))
+															   (forward-line (1- (or start-line 1)))
+															   (point)))
+												 (end-point (if end-line
+																(save-excursion
+																	(goto-char (point-min))
+																	(forward-line (1- end-line))
+																	(line-end-position))
+																(point-max))))
+											(buffer-substring-no-properties start-point end-point))))))
+					  (joes-ai--append-agents-md contents (file-name-directory file-path))))
 	:args (list '(:name "file-path"
 					 :type string
 					 :description "Path of the file to read.")
@@ -180,10 +203,10 @@ Avoids context overloading.	 nil means no limit."
 	:function (lambda (name)
 				  (let ((symbol (intern-soft name)))
 					  (or (cond
-						  ((null symbol) (format "No symbol named %s" name))
-						  ((fboundp symbol) (documentation symbol t))
-						  ((boundp symbol)
-							  (documentation-property symbol 'variable-documentation t)))
+							  ((null symbol) (format "No symbol named %s" name))
+							  ((fboundp symbol) (documentation symbol t))
+							  ((boundp symbol)
+								  (documentation-property symbol 'variable-documentation t)))
 						  (format "No documentation for %s" name))))
 	:args (list '(:name "symbol"
 					 :type string
@@ -196,11 +219,11 @@ Avoids context overloading.	 nil means no limit."
 	:function (lambda ()
 				  (if (null package-alist)
 					  "No installed packages."
-				  (mapconcat
-					  (lambda (entry)
-						  (mapconcat #'package-desc-full-name (cdr entry) "\n"))
-					  package-alist
-					  "\n")))
+					  (mapconcat
+						  (lambda (entry)
+							  (mapconcat #'package-desc-full-name (cdr entry) "\n"))
+						  package-alist
+						  "\n")))
 	:args nil)
 
 (gptel-make-tool
@@ -269,8 +292,8 @@ Avoids context overloading.	 nil means no limit."
 							  (save-excursion
 								  (joes-goto-symbol symbol-name line-text line)
 								  (joes-xrefs-text
-								   (lambda () (xref-find-references symbol-name))))))
-					(error (format "Error: %s" (error-message-string err)))))
+									  (lambda () (xref-find-references symbol-name))))))
+					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file"
 					 :type string
 					 :description "Absolute path of the file containing the symbol.")
@@ -334,8 +357,8 @@ Avoids context overloading.	 nil means no limit."
 							  (save-excursion
 								  (joes-goto-symbol symbol-name line-text line)
 								  (joes-xrefs-text
-								   (lambda () (xref-find-definitions symbol-name))))))
-					(error (format "Error: %s" (error-message-string err)))))
+									  (lambda () (xref-find-definitions symbol-name))))))
+					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file"
 					 :type string
 					 :description "Absolute path of the file containing the symbol.")
@@ -357,31 +380,31 @@ Entries without a position are dropped, their children are kept."
 	(mapcan
 		(lambda (entry)
 			(let* ((name (car entry))
-				   (value (cdr entry))
-				   (name-str (substring-no-properties name))
-				   (kind (get-text-property 0 'imenu-kind name))
-				   (region (get-text-property 0 'imenu-region name))
-				   (submenu-p (and (consp value) (consp (car value))))
-				   (pos (cond ((let ((v value)) (cond ((markerp v) (marker-position v))
-													  ((integerp v) v))))
-							  ((consp value) (let ((v (car value)))
-											   (cond ((markerp v) (marker-position v))
-													 ((integerp v) v))))))
-				   (children (and submenu-p (joes-ai-outline--collect value)))
-				   (start (or (and (consp region)
-								   (let ((v (car region)))
-									 (cond ((markerp v) (marker-position v))
-										   ((integerp v) v))))
-							  pos)))
+					  (value (cdr entry))
+					  (name-str (substring-no-properties name))
+					  (kind (get-text-property 0 'imenu-kind name))
+					  (region (get-text-property 0 'imenu-region name))
+					  (submenu-p (and (consp value) (consp (car value))))
+					  (pos (cond ((let ((v value)) (cond ((markerp v) (marker-position v))
+													   ((integerp v) v))))
+							   ((consp value) (let ((v (car value)))
+												  (cond ((markerp v) (marker-position v))
+													  ((integerp v) v))))))
+					  (children (and submenu-p (joes-ai-outline--collect value)))
+					  (start (or (and (consp region)
+									 (let ((v (car region)))
+										 (cond ((markerp v) (marker-position v))
+											 ((integerp v) v))))
+								 pos)))
 				(if start
 					(list (list :kind kind
-								:name name-str
-								:start start
-								:end (and (consp region)
-										  (let ((v (cdr region)))
-											(cond ((markerp v) (marker-position v))
-												  ((integerp v) v))))
-								:children children))
+							  :name name-str
+							  :start start
+							  :end (and (consp region)
+									   (let ((v (cdr region)))
+										   (cond ((markerp v) (marker-position v))
+											   ((integerp v) v))))
+							  :children children))
 					children)))
 		entries))
 
@@ -389,19 +412,19 @@ Entries without a position are dropped, their children are kept."
 	"Sort NODES by start and fill missing end positions, recursing into children.
 A missing end is taken from the next sibling, or PARENT-END for the last one."
 	(let ((sorted (sort nodes (lambda (a b)
-								(< (plist-get a :start) (plist-get b :start))))))
+								  (< (plist-get a :start) (plist-get b :start))))))
 		(cl-loop for (node . more) on sorted
-				 collect (let* ((end (or (plist-get node :end)
-										 (if more
-											 (1- (plist-get (car more) :start))
-										   (or parent-end (point-max)))))
-								(children (joes-ai-outline--finalize
-										   (plist-get node :children) end)))
-						   (list :kind (plist-get node :kind)
-								 :name (plist-get node :name)
-								 :start (plist-get node :start)
-								 :end end
-								 :children children)))))
+			collect (let* ((end (or (plist-get node :end)
+									(if more
+										(1- (plist-get (car more) :start))
+										(or parent-end (point-max)))))
+							  (children (joes-ai-outline--finalize
+											(plist-get node :children) end)))
+						(list :kind (plist-get node :kind)
+							:name (plist-get node :name)
+							:start (plist-get node :start)
+							:end end
+							:children children)))))
 
 (gptel-make-tool
 	:name "file_outline"
@@ -414,40 +437,82 @@ A missing end is taken from the next sibling, or PARENT-END for the last one."
 						  (unless (file-name-absolute-p file)
 							  (user-error "File must be an absolute path: %s" file))
 						  (let* ((path (expand-file-name file))
-								 (created (not (find-buffer-visiting path)))
-								 (buffer (find-file-noselect path)))
+									(created (not (find-buffer-visiting path)))
+									(buffer (find-file-noselect path)))
 							  (unwind-protect
 								  (with-current-buffer buffer
 									  (save-excursion
 										  (let* ((index (let ((imenu-auto-rescan t)
-																  (imenu-max-item-length nil))
-														  (imenu--make-index-alist t)))
-												 (nodes (joes-ai-outline--finalize
-														 (joes-ai-outline--collect index) nil)))
+																 (imenu-max-item-length nil))
+															(imenu--make-index-alist t)))
+													(nodes (joes-ai-outline--finalize
+															   (joes-ai-outline--collect index) nil)))
 											  (if (null nodes)
 												  "no symbols"
-											  (cl-labels
-												  ((to-json (nodes)
-													 (apply #'vector
-															(mapcar
-															 (lambda (node)
-															   `((kind . ,(plist-get node :kind))
-																 (name . ,(plist-get node :name))
-																 (start_line . ,(line-number-at-pos
-																				 (max (point-min) (min (plist-get node :start) (point-max)))
-																				 t))
-																 (end_line . ,(line-number-at-pos
-																			   (max (point-min) (min (plist-get node :end) (point-max)))
-																			   t))
-																 (children . ,(to-json (plist-get node :children)))))
-															 nodes))))
-												(json-encode (to-json nodes)))))))
-								(when (and created (buffer-live-p buffer))
-									(kill-buffer buffer)))))
-					(error (format "Error: %s" (error-message-string err)))))
+												  (cl-labels
+													  ((to-json (nodes)
+														   (apply #'vector
+															   (mapcar
+																   (lambda (node)
+																	   `((kind . ,(plist-get node :kind))
+																			(name . ,(plist-get node :name))
+																			(start_line . ,(line-number-at-pos
+																							   (max (point-min) (min (plist-get node :start) (point-max)))
+																							   t))
+																			(end_line . ,(line-number-at-pos
+																							 (max (point-min) (min (plist-get node :end) (point-max)))
+																							 t))
+																			(children . ,(to-json (plist-get node :children)))))
+																   nodes))))
+													  (json-encode (to-json nodes)))))))
+								  (when (and created (buffer-live-p buffer))
+									  (kill-buffer buffer)))))
+					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file"
 					 :type string
 					 :description "Absolute path of the file to outline.")))
+
+;; Filesystem tools return AGENTS.md guidance separately from their output.
+
+(defvar-local joes-ai--loaded-agents-files nil
+	"Nested AGENTS.md files already included in filesystem tool results.")
+(defvar joes-ai-project)
+
+(defun joes-ai--agents-files-for-path (directory)
+	"Return unread nested AGENTS.md paths applicable to DIRECTORY."
+	(when (bound-and-true-p joes-ai-project)
+		(let* ((root (file-name-as-directory
+						 (file-truename (project-root joes-ai-project))))
+				  (directory (file-name-as-directory (file-truename directory)))
+				  files)
+			(when (and (not (equal directory root))
+					  (file-in-directory-p directory root))
+				(while (not (equal directory root))
+					(let ((file (expand-file-name "AGENTS.md" directory)))
+						(when (and (file-regular-p file)
+								  (file-readable-p file)
+								  (file-in-directory-p file root)
+								  (not (member file joes-ai--loaded-agents-files)))
+							(push file files)))
+					(setq directory (file-name-directory (directory-file-name directory))))
+				(nreverse files)))))
+
+(defun joes-ai--append-agents-md (result directory)
+	"Return RESULT and newly discovered AGENTS.md guidance for DIRECTORY."
+	(let ((files (joes-ai--agents-files-for-path directory))
+			 blocks loaded)
+		(dolist (file files)
+			(condition-case nil
+				(let ((contents (with-temp-buffer
+									(insert-file-contents file)
+									(buffer-string))))
+					(push contents blocks)
+					(push file loaded))
+				(file-error nil)))
+		(when loaded
+			(setq joes-ai--loaded-agents-files
+				(delete-dups (append loaded joes-ai--loaded-agents-files))))
+		(list :result result :agents-md (mapconcat #'identity (nreverse blocks) "\n\n"))))
 
 (provide 'joes-ai-tools)
 ;;; joes-ai-tools.el ends here.
