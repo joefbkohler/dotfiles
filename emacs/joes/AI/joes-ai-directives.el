@@ -23,7 +23,7 @@
 
 (require 'gptel)
 (require 'project)
-(require 'joes-ai-tools)
+(require 'joes-ai-skills)
 
 (defvar-local joes-ai-project nil
 	"Project used by the AI directives.	 Set with `joes-ai-set-project'.")
@@ -95,7 +95,9 @@ Use available tools to confirm temporal information that were not provided. You 
 
 (defun joes-ai--default-system-message ()
 	"Return the default system directive string."
-	(concat (alist-get 'default gptel-directives) (joes-ai--project-info) (joes-ai--os-info)))
+	(declare-function joes-ai--skills-info "joes-ai-skills" ())
+	(concat (alist-get 'default gptel-directives) (joes-ai--project-info)
+		(joes-ai--os-info) (joes-ai--skills-info)))
 
 (gptel-make-preset 'chat
 	:tools '("web" "filesystem-read" "filesystem-write")

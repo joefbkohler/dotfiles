@@ -31,6 +31,7 @@
 (require 'imenu)
 (require 'json)
 (require 'grep)
+(require 'joes-ai-skills)
 
 (defcustom joes-ai-read-url-max-chars 16000
 	"Maximum characters returned by the read_url tool.
@@ -472,11 +473,24 @@ A missing end is taken from the next sibling, or PARENT-END for the last one."
 					 :type string
 					 :description "Absolute path of the file to outline.")))
 
+(gptel-make-tool
+	:name "load_skill"
+	:description "Load a skill by ID and return its Markdown instructions and base directory."
+	:category "filesystem-read"
+	:function (lambda (id)
+				  (defvar joes-ai--skill-index)
+				  (if-let* ((index (cdr joes-ai--skill-index))
+							(skill (gethash id index)))
+					  (format "# Skill: %s\nBase directory: %s\n\n%s"
+						  id (file-name-directory (plist-get skill :file))
+						  (plist-get skill :body))
+					  (format "Error: Unknown skill ID %S." id)))
+	:args (list '(:name "id" :type string :description "Exact skill ID from the system message.")))
+
 ;; Filesystem tools return AGENTS.md guidance separately from their output.
 
 (defvar-local joes-ai--loaded-agents-files nil
 	"Nested AGENTS.md files already included in filesystem tool results.")
-(defvar joes-ai-project)
 
 (defun joes-ai--agents-files-for-path (directory)
 	"Return unread nested AGENTS.md paths applicable to DIRECTORY."
