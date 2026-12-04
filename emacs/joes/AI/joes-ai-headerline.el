@@ -72,7 +72,7 @@
 						   (if gptel--preset
 							   (format "[Preset: %s%s]"
 								   gptel--preset
-								   (if (joes-ai--planning-saved-p) "(p)" ""))
+(if (joes-ai--planning-p) "(p)" ""))
 							   "[No Preset]")
 						   'mouse-face 'highlight
 						   'help-echo "Preset applied to this buffer"))

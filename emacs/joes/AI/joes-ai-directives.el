@@ -210,11 +210,12 @@ When a task is requested, create a step by step plan:
 * Gather requirements by asking the user, reading files, documentation, web, etc...
 * Outline the features, functions, algorithms, main function calls, or commands.")
 
-(defun joes-ai--planning-saved-p ()
-	"Return t is in planning state."
+(defun joes-ai--planning-p ()
+	"Return non-nil when planning is active in the current buffer.
+Compares the identity of `gptel-system-prompt' with the value recorded by
+`joes-ai-toggle-planning', avoiding a rebuild of the system prompt."
 	(and joes-ai--planning-saved
-			(string-search joes-ai-planning-instructions
-				(if (functionp gptel-system-prompt) (funcall gptel-system-prompt) gptel-system-prompt))))
+			(eq gptel-system-prompt (plist-get joes-ai--planning-saved :planning))))
 
 (defvar-local joes-ai--planning-save-state nil
 	"Non-nil when planning was disabled temporarily for saving.")
@@ -225,7 +226,7 @@ When a task is requested, create a step by step plan:
 		 (mapcar #'gptel-tool-name gptel-tools))
 	(when (and buffer-file-name
 			(string-match-p "\\.gptel\\'" buffer-file-name)
-			(joes-ai--planning-saved-p))
+			(joes-ai--planning-p))
 		(setq joes-ai--planning-save-state t)
 		(joes-ai-toggle-planning)
 		(message "tools after disabling planning: %S"
@@ -246,7 +247,7 @@ When off, save the system message and tools, then append the planning
 instructions and remove write tools.  When on, restore the saved state."
 	(interactive)
 	(declare-function gptel-preset "gptel-transient" (preset &optional setter))
-	(if (joes-ai--planning-saved-p)
+	(if (joes-ai--planning-p)
 		(progn
 			(setq-local gptel-system-prompt (plist-get joes-ai--planning-saved :system))
 			(setq-local gptel-tools (plist-get joes-ai--planning-saved :tools))
@@ -262,6 +263,8 @@ instructions and remove write tools.  When on, restore the saved state."
 											(equal (gptel-tool-category tool) "filesystem-write"))
 										tools))))
 			(lambda (sym val) (set (make-local-variable sym) val)))
+		(setq joes-ai--planning-saved
+			(plist-put joes-ai--planning-saved :planning gptel-system-prompt))
 		(message "Planning on")))
 
 (provide 'joes-ai-directives)
