@@ -33,6 +33,12 @@
 (require 'grep)
 (require 'joes-ai-skills)
 
+(defcustom joes-ai-max-results 100
+	"Maximum entries returned by search tools (find_files, rgrep, find_* xref tools).
+The reported match count is always the total. nil means no limit."
+	:group 'joe
+	:type '(choice (const :tag "No limit" nil) integer))
+
 (defcustom joes-ai-read-url-max-chars 16000
 	"Maximum characters returned by the read_url tool.
 Avoids context overloading.	 nil means no limit."
@@ -95,7 +101,7 @@ an empty string if none was found."
 				  (let* ((directory (expand-file-name directory))
 							(files (directory-files-recursively directory regexp nil t)))
 					  (joes-ai--append-agents-md
-						  (mapconcat #'identity files "\n") directory)))
+						  (joes-limit-matches-text files joes-ai-max-results) directory)))
 	:args (list '(:name "directory"
 					 :type string
 					 :description "Directory to search in.")
@@ -125,7 +131,7 @@ discovered project guidance, or an empty string if none was found."
 										  (with-current-buffer chat
 											  (funcall callback
 												  (joes-ai--append-agents-md
-													  (joes-rgrep-extract-matches buf) directory))))
+													  (joes-rgrep-extract-matches buf joes-ai-max-results) directory))))
 									  (kill-buffer buf)))
 							  buffer-name)
 						  (rgrep regexp file-glob directory))))
@@ -292,8 +298,9 @@ if none was found."
 						  (with-current-buffer (find-file-noselect file)
 							  (save-excursion
 								  (joes-goto-symbol symbol-name line-text line)
-								  (joes-xrefs-text
-									  (lambda () (xref-find-references symbol-name))))))
+									  (joes-xrefs-text
+									  (lambda () (xref-find-references symbol-name))
+									  joes-ai-max-results))))
 					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file"
 					 :type string
@@ -328,7 +335,7 @@ if none was found."
 								  (user-error "No Eglot server manages %s" file))
 							  (save-excursion
 								  (joes-goto-symbol symbol-name line-text line)
-								  (joes-xrefs-text #'eglot-find-implementation))))
+								  (joes-xrefs-text #'eglot-find-implementation joes-ai-max-results))))
 					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file"
 					 :type string
@@ -358,7 +365,8 @@ if none was found."
 							  (save-excursion
 								  (joes-goto-symbol symbol-name line-text line)
 								  (joes-xrefs-text
-									  (lambda () (xref-find-definitions symbol-name))))))
+									  (lambda () (xref-find-definitions symbol-name))
+									  joes-ai-max-results))))
 					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file"
 					 :type string

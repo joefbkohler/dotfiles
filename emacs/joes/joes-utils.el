@@ -224,9 +224,20 @@ Call this before starting the compilation command that writes into BUFFER-NAME."
 			(push (cons (concat "https:" (dom-attr link 'href)) (dom-texts link)) matches))
 		(nreverse matches)))
 
-(defun joes-rgrep-extract-matches (buffer)
+(defun joes-limit-matches-text (items limit)
+	"Return ITEMS as text: a total count header, then at most LIMIT entries.
+LIMIT nil means no limit. The header always reports the total count."
+	(let* ((total (length items))
+			  (truncated (and limit (> total limit))))
+		(format "Number of matches: %d%s\n%s"
+			total
+			(if truncated (format " (showing first %d)" limit) "")
+			(mapconcat #'identity (if truncated (seq-take items limit) items) "\n"))))
+
+(defun joes-rgrep-extract-matches (buffer &optional limit)
 	"Return the number of matches in grep BUFFER, followed by the matching lines.
-Matches are collected by iterating `compilation-next-error'."
+Matches are collected by iterating `compilation-next-error'. LIMIT caps the
+number of lines returned; the count stays the total. LIMIT nil means no limit."
 	(with-current-buffer buffer
 		(let ((matches nil))
 			(save-excursion
@@ -238,10 +249,7 @@ Matches are collected by iterating `compilation-next-error'."
 								  (line-beginning-position) (line-end-position))
 							matches))
 					(error nil)))
-			(setq matches (nreverse matches))
-			(format "Number of matches: %d\n%s"
-				(length matches)
-				(mapconcat #'identity matches "\n")))))
+			(joes-limit-matches-text (nreverse matches) limit))))
 
 (defun joes-split-window-skip-leftmost (&optional window)
 	"Avoid splitting WINDOW if it is leftmost window and not the only window."
@@ -293,11 +301,12 @@ LINE, when non-nil, selects one of several matching lines.	Signal a
 					(re-search-forward word (line-end-position) t)
 					(goto-char (match-beginning 0)))))))
 
-(defun joes-xrefs-text (xref-func)
+(defun joes-xrefs-text (xref-func &optional limit)
 	"Call XREF-FUNC and return the xrefs it displays as text.
 One `file:line: summary' per line.	XREF-FUNC must display its results through
 `xref-show-xrefs-function' or `xref-show-definitions-function'.
-Return \"No results.\" when XREF-FUNC displays none."
+LIMIT caps the number of entries returned; the count stays the total.
+LIMIT nil means no limit. Return \"No results.\" when XREF-FUNC displays none."
 	(let* ((xrefs nil)
 			  (capture
 				  (lambda (fetcher _alist)
@@ -309,16 +318,16 @@ Return \"No results.\" when XREF-FUNC displays none."
 		(funcall xref-func)
 		(if (null xrefs)
 			"No results."
-			(format "%d results:\n%s"
-				(length xrefs)
-				(mapconcat
+			(joes-limit-matches-text
+				(mapcar
 					(lambda (xref)
 						(let ((location (xref-item-location xref)))
 							(format "%s:%s: %s"
 								(xref-location-group location)
 								(or (xref-location-line location) "?")
 								(string-trim (or (xref-item-summary xref) "")))))
-					xrefs "\n")))))
+					xrefs)
+				limit))))
 
 (provide 'joes-utils)
 ;;; joes-utils.el ends here
