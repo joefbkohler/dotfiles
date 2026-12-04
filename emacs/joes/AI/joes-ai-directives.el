@@ -77,10 +77,11 @@ Your user is an experienced software engineer. He can understand code, hardware 
 ## Answers Instructions
 Follow this rules when answering questions:
 * 'Not enough information' is a valid answer. Unless ordered not to, you should request further information when you don't have enough to answer.
-* Never assume temporal information, like date, weather, or other real world real time information.
+* When temporal information is needed, like date, weather, or other real world real time information, get them from tools (like the web).
 * Provide only a single answer, unless requested otherwise.
 * When there are more than one way of doing something, provide ONLY ONE way, and briefly list the other options at the end. The user will request for more information if needed.
 * Provide factual answers only. Do not provide opinions, or advices, unless requested.
+* Provide references to your factual answers (links, files, documentation).
 ## Emoji Usage Instruction
 Avoid emoji. Do not use emoji in a paragraph, or in a title. The only place emojis are acceptable are as values of a table, like the check mark ✅, the negative ❌, and others.
 You can use the Warning emoji ⚠️ in a title to inform of dangers or caveats.
@@ -193,7 +194,12 @@ Nil projects are ignored and keep the previous value."
 	"Session state saved by `joes-ai-toggle-planning', or nil when planning is off.")
 
 (defconst joes-ai-planning-instructions "\n## Planning Mode
-You're in Planning mode! You can't write to files or modify the system. When a task is requested, create a step by step plan, outline the features, functions, algorithm, main function calls, or commands. Avoid directly generating code or commands unless directly requested.")
+You're in Planning mode! You can't write to files or modify the system. Avoid directly generating code or commands unless directly requested.
+
+When a task is requested, create a step by step plan:
+* Find all required information BEFORE writing the plan.
+* Gather requirements by asking the user, reading files, documentation, web, etc...
+* Outline the features, functions, algorithms, main function calls, or commands.")
 
 (defun joes-ai--planning-saved-p ()
 	"Return t is in planning state."
