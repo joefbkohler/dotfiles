@@ -31,6 +31,8 @@
 (add-to-list 'load-path (expand-file-name "emacs/joes/AI" (xdg-config-home)))
 (add-to-list 'exec-path "/usr/local/bin")
 (startup-redirect-eln-cache (expand-file-name "emacs/eln" (xdg-cache-home)))
+(setopt url-configuration-directory (expand-file-name "emacs/url/" (xdg-state-home))
+    url-cache-directory (expand-file-name "emacs/url/cache/" (xdg-cache-home)))
 
 (setopt recentf-save-file (expand-file-name "emacs/recentf" (xdg-state-home))
     savehist-file (expand-file-name "emacs/savehist" (xdg-cache-home))
