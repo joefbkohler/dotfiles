@@ -100,19 +100,8 @@
 
 (defun joes-gptel-mode-config ()
 	"GPTel mode config."
-	(setq-local yank-excluded-properties t)
-	(when (and buffer-file-name
-			   (not (eq (coding-system-base (or buffer-file-coding-system 'undecided))
-						'utf-8)))
-		(if (buffer-modified-p)
-			(message "gptel: buffer has unsaved changes, not reverting to utf-8")
-			(revert-buffer-with-coding-system 'utf-8)))
-	(set-buffer-file-coding-system 'utf-8))
+	(setq-local yank-excluded-properties t))
 
-(setq auto-mode-alist
-	(append auto-mode-alist
-		'(("\\.[yY][mM][lL]\\'$" . yaml-ts-mode)
-			 ("\\.[yY][aA][mM][lL]\\'$" . yaml-ts-mode))))
 
 (setq major-mode-remap-alist
 	(append major-mode-remap-alist

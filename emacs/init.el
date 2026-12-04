@@ -126,6 +126,7 @@
     :commands (joes-ai-preload-local-models joes-ai-gptel)
     :mode ("\\.gptel\\'" . joes-ai-gptel-file-mode)
     :init
+    (add-to-list 'file-coding-system-alist '("\\.gptel\\'" utf-8 . utf-8))
     (defun joes-ai-require (&rest _)
         "Load `joes-ai' before running gptel commands."
         (require 'joes-ai))
