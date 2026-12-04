@@ -11,11 +11,11 @@
 
 ;; This program is distributed in the hope that it will be useful,
 ;; but WITHOUT ANY WARRANTY; without even the implied warranty of
-;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.	 See the
 ;; GNU General Public License for more details.
 
 ;; You should have received a copy of the GNU General Public License
-;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+;; along with this program.	 If not, see <https://www.gnu.org/licenses/>.
 
 ;;; Commentary:
 ;; Discover project and global Markdown skills and advertise their metadata.
@@ -33,7 +33,7 @@
 (defcustom joes-ai-skill-directories
 	'(".claude/skills" ".agents/skills" ".opencode/skills")
 	"Relative directory paths containing skill Markdown files.
-Match these paths at any depth in the project.  Global skills are read
+Match these paths at any depth in the project.	Global skills are read
 from `.agents/skills' under `user-emacs-directory'."
 	:type '(repeat string)
 	:group 'joe)
@@ -155,11 +155,11 @@ Files without YAML frontmatter are ignored."
 	(let ((index (joes-ai--discover-skills)))
 		(setq joes-ai--skill-index (cons (or joes-ai-project (project-current)) index))
 		(when (> (hash-table-count index) 0)
-			(concat "\n\n## Skills\nCall `load_skill` with an exact ID to read its instructions.\n"
+			(concat "\n\n## Skills\nCall `load_skill` with an exact ID to read its instructions."
 				(mapconcat
 					(lambda (id)
 						(let ((skill (gethash id index)))
-							(format "\n### %s\n- Name: %s\n- Description: %s\n"
+							(format "\n\n### %s\n- Name: %s\n- Description: %s"
 								id
 								(plist-get skill :name)
 								(plist-get skill :description))))
