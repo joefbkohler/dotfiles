@@ -190,9 +190,12 @@
     (joes-theme-apply-flymake))
  
 (use-package logview
-    :mode ("\\.[lL][oO][gG]\\'$" . logview-mode)
+    :mode ("\\.log\\'$" . logview-mode)
     :config
     (joes-theme-apply-logview))
+
+(use-package yaml-ts-mode
+    :mode ("\\.ya?ml\\'$" . yaml-ts-mode))
 
 (use-package org
     :defer t
@@ -200,7 +203,7 @@
     (joes-theme-apply-org))
  
 (use-package pdf-tools
-    :mode ("\\.[pP][dD][fF]\\'$" . pdf-view-mode)
+    :mode ("\\.pdf\\'$" . pdf-view-mode)
     :config
     (declare-function pdf-tools-install "pdf-tools")
     (pdf-tools-install :no-query))
