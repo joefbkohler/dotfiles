@@ -51,7 +51,9 @@
 					(if (file-readable-p file)
 						(with-temp-buffer
 							(insert-file-contents file)
-							(concat "\n### AGENTS.md\n" (buffer-string)))
+							(concat "\n<agents-md path=\"" file "\">\n"
+								(buffer-string)
+								"\n</agents-md>"))
 						""))))
 		""))
 
