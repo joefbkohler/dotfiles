@@ -113,7 +113,6 @@
 
     ;; global
     (keymap-global-set "M-i" 'minuet-show-suggestion)
-    (keymap-global-set "C-c C-g" 'gptel-menu)
 
     ;; Edit review mode
     (defvar joes-ai-edits-mode-map)
@@ -127,7 +126,8 @@
     (defvar gptel-mode-map)
     (keymap-set gptel-mode-map "C-c C-<backspace>" 'joes-ai-toggle-planning)
     (keymap-set gptel-mode-map "C-c p" 'joes-ai-gptel-preset-buffer-local)
-    (keymap-set gptel-mode-map "C-c m" 'joes-ai-gptel-model-buffer-local))
+    (keymap-set gptel-mode-map "C-c m" 'joes-ai-gptel-model-buffer-local)
+    (keymap-set gptel-mode-map "C-c C-g" 'gptel-abort))
 
 (defun joes-latex-keybinding ()
     "Keys for TeX mode."
