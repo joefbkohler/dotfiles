@@ -408,9 +408,10 @@ original content against the renamed file, if they differ."
 										(outline-hide-entry)))))))
 				(setq joes-ai-project project)
 				(goto-char (point-min))))
-		(if (called-interactively-p 'interactive)
-			(pop-to-buffer buf)
-			(display-buffer buf))))
+		(unless (get-buffer-window buf)
+			(if (called-interactively-p 'interactive)
+				(pop-to-buffer buf)
+				(display-buffer buf)))))
 
 (defun joes-ai-accept-all-edits ()
 	"Accept the AI edits listed in the current edits buffer.
