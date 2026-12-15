@@ -26,7 +26,6 @@
 (require 'joes-utils)
 (require 'xdg)
 (require 'flymake)
-(require 'joes-ai-edit-tool)
 (require 'package)
 (require 'imenu)
 (require 'json)
@@ -44,6 +43,20 @@ The reported match count is always the total. nil means no limit."
 Avoids context overloading.	 nil means no limit."
 	:group 'joe
 	:type '(choice (const :tag "No limit" nil) integer))
+
+(defun joes-ai--sync-visiting-buffers (paths)
+	"Revert each buffer visiting one of PATHS, or kill it if its file is gone.
+PATHS is a file path or a list of file paths.  Unsaved buffer edits are
+discarded in favor of the file on disk.	 Errors are reported, not
+signalled."
+	(dolist (path (ensure-list paths))
+		(with-demoted-errors "joes-ai: %S"
+			(when-let* ((buf (find-buffer-visiting path)))
+				(with-current-buffer buf
+					(if (file-exists-p path)
+						(revert-buffer t t t)
+						(set-buffer-modified-p nil)
+						(kill-buffer buf)))))))
 
 (gptel-make-tool
 	:name "search_web"
@@ -156,20 +169,27 @@ if none was found."
 	:function (lambda (file-path &optional start-line end-line)
 				  (let* ((file-path (expand-file-name file-path))
 							(contents
-								(with-current-buffer (find-file-noselect file-path)
-									(if (not (or start-line end-line))
-										(buffer-substring-no-properties (point-min) (point-max))
-										(let ((start-point (save-excursion
-															   (goto-char (point-min))
-															   (forward-line (1- (or start-line 1)))
-															   (point)))
-												 (end-point (if end-line
-																(save-excursion
-																	(goto-char (point-min))
-																	(forward-line (1- end-line))
-																	(line-end-position))
-																(point-max))))
-											(buffer-substring-no-properties start-point end-point))))))
+								(progn
+									(joes-ai--sync-visiting-buffers file-path)
+									(let* ((created (not (find-buffer-visiting file-path)))
+											  (buffer (find-file-noselect file-path)))
+										(unwind-protect
+											(with-current-buffer buffer
+												(if (not (or start-line end-line))
+													(buffer-substring-no-properties (point-min) (point-max))
+													(let ((start-point (save-excursion
+																		   (goto-char (point-min))
+																		   (forward-line (1- (or start-line 1)))
+																		   (point)))
+															 (end-point (if end-line
+																			(save-excursion
+																				(goto-char (point-min))
+																				(forward-line (1- end-line))
+																				(line-end-position))
+																			(point-max))))
+														(buffer-substring-no-properties start-point end-point))))
+											(when (and created (buffer-live-p buffer))
+												(kill-buffer buffer)))))))
 					  (joes-ai--append-agents-md contents (file-name-directory file-path))))
 	:args (list '(:name "file-path"
 					 :type string
@@ -243,39 +263,45 @@ if none was found."
 				  (if (not (file-name-absolute-p file))
 					  (funcall callback (format "Error: path must be absolute: %s" file))
 					  (let* ((path (expand-file-name file))
-								(buf (or (find-buffer-visiting path)
-										 (find-file-noselect path)))
+								(created (progn
+											 (joes-ai--sync-visiting-buffers path)
+											 (not (find-buffer-visiting path))))
+								(buf (find-file-noselect path))
 								(deadline (+ (float-time) 30)))
 						  (cl-labels
-							  ((format-diags ()
-								   (with-current-buffer buf
-									   (let ((diags (flymake-diagnostics)))
-										   (if (null diags)
-											   "No flymake diagnostics."
-											   (mapconcat
-												   (lambda (d)
-													   (let* ((beg (flymake-diagnostic-beg d))
-																 (line (line-number-at-pos beg t))
-																 (col (save-excursion
-																		  (goto-char beg)
-																		  (current-column))))
-														   (format "%s:%d:%d: %s: %s"
-															   path line col
-															   (string-remove-prefix ":" (format "%s" (flymake-diagnostic-type d)))
-															   (flymake-diagnostic-text d))))
-												   diags
-												   "\n")))))
+							  ((finish (result)
+								   (when (and created (buffer-live-p buf))
+									   (kill-buffer buf))
+								   (funcall callback result))
+								  (format-diags ()
+									  (with-current-buffer buf
+										  (let ((diags (flymake-diagnostics)))
+											  (if (null diags)
+												  "No flymake diagnostics."
+												  (mapconcat
+													  (lambda (d)
+														  (let* ((beg (flymake-diagnostic-beg d))
+																	(line (line-number-at-pos beg t))
+																	(col (save-excursion
+																			 (goto-char beg)
+																			 (current-column))))
+															  (format "%s:%d:%d: %s: %s"
+																  path line col
+																  (string-remove-prefix ":" (format "%s" (flymake-diagnostic-type d)))
+																  (flymake-diagnostic-text d))))
+													  diags
+													  "\n")))))
 								  (poll ()
 									  (cond
 										  ((> (float-time) deadline)
-											  (funcall callback
+											  (finish
 												  (format "Error: timed out waiting for flymake on %s" path)))
 										  ((with-current-buffer buf
 											   (cl-set-difference (flymake-running-backends)
 												   (flymake-reporting-backends)))
 											  (run-with-timer 0.2 nil #'poll))
 										  (t
-											  (funcall callback (format-diags))))))
+											  (finish (format-diags))))))
 							  (with-current-buffer buf
 								  (unless flymake-mode
 									  (flymake-mode 1))
@@ -295,12 +321,18 @@ if none was found."
 					  (progn
 						  (unless (file-name-absolute-p file)
 							  (user-error "File must be an absolute path: %s" file))
-						  (with-current-buffer (find-file-noselect file)
-							  (save-excursion
-								  (joes-goto-symbol symbol-name line-text line)
-									  (joes-xrefs-text
-									  (lambda () (xref-find-references symbol-name))
-									  joes-ai-max-results))))
+						  (joes-ai--sync-visiting-buffers (expand-file-name file))
+						  (let* ((created (not (find-buffer-visiting (expand-file-name file))))
+									(buffer (find-file-noselect file)))
+							  (unwind-protect
+								  (with-current-buffer buffer
+									  (save-excursion
+										  (joes-goto-symbol symbol-name line-text line)
+										  (joes-xrefs-text
+											  (lambda () (xref-find-references symbol-name))
+											  joes-ai-max-results)))
+								  (when (and created (buffer-live-p buffer))
+									  (kill-buffer buffer)))))
 					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file"
 					 :type string
@@ -330,6 +362,7 @@ if none was found."
 							  (user-error "Eglot is not loaded"))
 						  (unless (file-name-absolute-p file)
 							  (user-error "File must be an absolute path: %s" file))
+						  (joes-ai--sync-visiting-buffers (expand-file-name file))
 						  (with-current-buffer (find-file-noselect file)
 							  (unless (eglot-current-server)
 								  (user-error "No Eglot server manages %s" file))
@@ -361,12 +394,18 @@ if none was found."
 					  (progn
 						  (unless (file-name-absolute-p file)
 							  (user-error "File must be an absolute path: %s" file))
-						  (with-current-buffer (find-file-noselect file)
-							  (save-excursion
-								  (joes-goto-symbol symbol-name line-text line)
-								  (joes-xrefs-text
-									  (lambda () (xref-find-definitions symbol-name))
-									  joes-ai-max-results))))
+						  (joes-ai--sync-visiting-buffers (expand-file-name file))
+						  (let* ((created (not (find-buffer-visiting (expand-file-name file))))
+									(buffer (find-file-noselect file)))
+							  (unwind-protect
+								  (with-current-buffer buffer
+									  (save-excursion
+										  (joes-goto-symbol symbol-name line-text line)
+										  (joes-xrefs-text
+											  (lambda () (xref-find-definitions symbol-name))
+											  joes-ai-max-results)))
+								  (when (and created (buffer-live-p buffer))
+									  (kill-buffer buffer)))))
 					  (error (format "Error: %s" (error-message-string err)))))
 	:args (list '(:name "file"
 					 :type string
@@ -446,7 +485,9 @@ A missing end is taken from the next sibling, or PARENT-END for the last one."
 						  (unless (file-name-absolute-p file)
 							  (user-error "File must be an absolute path: %s" file))
 						  (let* ((path (expand-file-name file))
-									(created (not (find-buffer-visiting path)))
+									(created (progn
+												 (joes-ai--sync-visiting-buffers path)
+												 (not (find-buffer-visiting path))))
 									(buffer (find-file-noselect path)))
 							  (unwind-protect
 								  (with-current-buffer buffer
@@ -488,7 +529,7 @@ A missing end is taken from the next sibling, or PARENT-END for the last one."
 	:function (lambda (id)
 				  (defvar joes-ai--skill-index)
 				  (if-let* ((index (cdr joes-ai--skill-index))
-							(skill (gethash id index)))
+							   (skill (gethash id index)))
 					  (format "# Skill: %s\nBase directory: %s\n\n%s"
 						  id (file-name-directory (plist-get skill :file))
 						  (plist-get skill :body))

@@ -10,6 +10,9 @@
 (require 'seq)
 (require 'project)
 (require 'outline)
+(require 'joes-ai-tools)
+
+(declare-function joes-ai--sync-visiting-buffers "joes-ai-tools" (paths))
 
 (gptel-make-tool
 	:name "edit"
@@ -171,19 +174,6 @@ check that PATH, or its nearest existing parent directory, is writable."
 					(and (file-directory-p dir) (file-writable-p dir))))
 		(error "Not writable: %s; no files changed" path)))
 
-(defun joes-ai--sync-visiting-buffers (paths)
-	"Revert each buffer visiting one of PATHS, or kill it if its file is gone.
-PATHS is a file path or a list of file paths.  Errors are reported, not
-signalled."
-	(dolist (path (ensure-list paths))
-		(with-demoted-errors "joes-ai: %S"
-			(when-let* ((buf (find-buffer-visiting path)))
-				(with-current-buffer buf
-					(if (file-exists-p path)
-						(revert-buffer t t t)
-						(set-buffer-modified-p nil)
-						(kill-buffer buf)))))))
-
 ;; -- Base copies
 
 (defun joes-ai-base-dir ()
@@ -343,10 +333,9 @@ The name is \"*AI Edits*\", followed by the name of PROJECT when it is non-nil."
 (defun joes-ai-show-edits ()
 	"Show the diff of every base file against its current file.
 Only files under the root of `joes-ai-project', or else of `project-current',
-are shown.	Without a project, every file is shown.	 The project is kept in
-the edits buffer, so refreshing from it keeps the same project.
+are shown.	Without a project, every file is shown.
 A deleted file and a created file with similar content are shown as one
-rename section, see `joes-ai--pair-renames'.  The section header names the new
+rename section.	 The section header names the new
 path, followed by `rename from' and `rename to' lines, and the diff of the
 original content against the renamed file, if they differ."
 	(interactive)

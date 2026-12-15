@@ -46,6 +46,7 @@ Must have openai compatible FIM support."
 (require 'gptel-request)
 (require 'gptel-context)
 (require 'joes-ai-tools)
+(require 'joes-ai-edit-tool)
 (require 'joes-ai-directives)
 (require 'joes-ai-headerline)
 
