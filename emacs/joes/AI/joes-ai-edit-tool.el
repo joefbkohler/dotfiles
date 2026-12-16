@@ -13,6 +13,11 @@
 (require 'joes-ai-tools)
 
 (declare-function joes-ai--sync-visiting-buffers "joes-ai-tools" (paths))
+(declare-function joes-ai--planning-p "joes-ai-directives")
+
+(defconst joes-ai--planning-write-error
+	"Planning mode: writes are disabled; no files changed"
+	"Error message signaled by write tools while planning mode is on.")
 
 (gptel-make-tool
 	:name "edit"
@@ -78,6 +83,8 @@
 	:function (lambda (file-path)
 				  (condition-case err
 					  (let ((path (directory-file-name (expand-file-name file-path))))
+						  (when (joes-ai--planning-p)
+							  (error joes-ai--planning-write-error))
 						  (unless (file-exists-p path)
 							  (error "%s: file does not exist" path))
 						  (if (not (file-directory-p path))
@@ -112,6 +119,8 @@
 					  (let ((path (directory-file-name (expand-file-name source-path)))
 							(dest (directory-file-name (expand-file-name destination-path)))
 							(base-dir (expand-file-name (joes-ai-base-dir))))
+						  (when (joes-ai--planning-p)
+							  (error joes-ai--planning-write-error))
 						  (unless (file-exists-p path)
 							  (error "%s: file does not exist" path))
 						  (when (file-exists-p dest)
@@ -157,8 +166,11 @@
 
 (defun joes-ai--check-change (path)
 	"Prepare PATH for an AI change, or signal an error.
-Refuse PATH inside `joes-ai-base-dir', save its modified visiting buffer, and
-check that PATH, or its nearest existing parent directory, is writable."
+Refuse PATH inside `joes-ai-base-dir', refuse all changes while planning is
+on, save its modified visiting buffer, and check that PATH, or its nearest
+existing parent directory, is writable."
+	(when (joes-ai--planning-p)
+		(error joes-ai--planning-write-error))
 	(let ((dir (expand-file-name (joes-ai-base-dir))))
 		(when (file-in-directory-p path dir)
 			(error "Refusing to write inside %s: %s; no files changed" dir path)))

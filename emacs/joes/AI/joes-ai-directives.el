@@ -204,72 +204,57 @@ Nil projects are ignored and keep the previous value."
 	(when-let* ((project (project-current)))
 		(setq joes-ai-project project)))
 
-(defvar-local joes-ai--planning-saved nil
-	"Session state saved by `joes-ai-toggle-planning', or nil when planning is off.")
+(defvar-local joes-ai--planning-enabled nil
+	"Non-nil when planning mode is active in the current buffer.")
+
+(defvar-local joes-ai--planning-ended nil
+	"Non-nil when the next request must announce the end of planning.")
 
 (defconst joes-ai-planning-instructions "\n\n## Planning Mode
-You're in Planning mode! You can't write to files or modify the system. Avoid directly generating code or commands unless directly requested.
+You're in Planning mode! You can't write to files or modify the system. Filesystem write tools are FORBIDDEN, and will fail if used. Avoid directly generating code or commands unless directly requested.
 
 When a task is requested, create a step by step plan:
 * Find all required information BEFORE writing the plan.
 * Gather requirements by asking the user, reading files, documentation, web, etc...
 * Outline the features, functions, algorithms, main function calls, or commands.")
 
+(defconst joes-ai-planning-ended-instructions "\n\n## Planning Mode Ended
+Planning mode is off. You may write files and use write tools when requested. Earlier replies in this conversation were produced under planning restrictions and do not reflect the current permissions.")
+
 (defun joes-ai--planning-p ()
-	"Return non-nil when planning is active in the current buffer.
-Compares the identity of `gptel-system-prompt' with the value recorded by
-`joes-ai-toggle-planning', avoiding a rebuild of the system prompt."
-	(and joes-ai--planning-saved
-			(eq gptel-system-prompt (plist-get joes-ai--planning-saved :planning))))
+	"Return non-nil when planning is active in the current buffer."
+	joes-ai--planning-enabled)
 
-(defvar-local joes-ai--planning-save-state nil
-	"Non-nil when planning was disabled temporarily for saving.")
+(defun joes-ai--planning-transform (fsm)
+	"Append planning state notes to the outgoing prompt of FSM.
+Runs in the prompt buffer, so chat history and system prompt are untouched."
+	(let ((origin (plist-get (gptel-fsm-info fsm) :buffer)))
+		(when (buffer-live-p origin)
+			(cond
+				((buffer-local-value 'joes-ai--planning-enabled origin)
+					(goto-char (point-max))
+					(insert joes-ai-planning-instructions))
+				((buffer-local-value 'joes-ai--planning-ended origin)
+					(goto-char (point-max))
+					(insert joes-ai-planning-ended-instructions)
+					(with-current-buffer origin
+						(setq-local joes-ai--planning-ended nil)))))))
 
-(defun joes-ai--disable-planning-before-save ()
-	"Disable planning before saving a .gptel file."
-	(message "tools before gptel save: %S"
-		 (mapcar #'gptel-tool-name gptel-tools))
-	(when (and buffer-file-name
-			(string-match-p "\\.gptel\\'" buffer-file-name)
-			(joes-ai--planning-p))
-		(setq joes-ai--planning-save-state t)
-		(joes-ai-toggle-planning)
-		(message "tools after disabling planning: %S"
-		   (mapcar #'gptel-tool-name gptel-tools))))
-
-(defun joes-ai--restore-planning-after-save ()
-	"Restore planning after saving when it was enabled before save."
-	(when joes-ai--planning-save-state
-		(setq joes-ai--planning-save-state nil)
-		(joes-ai-toggle-planning)))
-
-(add-hook 'gptel-save-state-hook #'joes-ai--disable-planning-before-save)
-(add-hook 'after-save-hook #'joes-ai--restore-planning-after-save)
+(add-hook 'gptel-prompt-transform-functions #'joes-ai--planning-transform)
 
 (defun joes-ai-toggle-planning ()
-	"Toggle the planning state in the current buffer's gptel session.
-When off, save the system message and tools, then append the planning
-instructions and remove write tools.  When on, restore the saved state."
+	"Toggle planning mode in the current buffer's gptel session.
+Planning is injected per request by `joes-ai--planning-transform', so the
+system prompt, tools and chat history are not modified and the KV cache
+prefix is preserved.  Write tools refuse to run while planning is on."
 	(interactive)
-	(declare-function gptel-preset "gptel-transient" (preset &optional setter))
-	(if (joes-ai--planning-p)
+	(if joes-ai--planning-enabled
 		(progn
-			(setq-local gptel-system-prompt (plist-get joes-ai--planning-saved :system))
-			(setq-local gptel-tools (plist-get joes-ai--planning-saved :tools))
-			(setq joes-ai--planning-saved nil)
+			(setq-local joes-ai--planning-enabled nil)
+			(setq-local joes-ai--planning-ended t)
 			(message "Planning off"))
-		(setq joes-ai--planning-saved
-			(list :system gptel-system-prompt :tools gptel-tools))
-		(gptel-preset
-			`(:system ,(joes-ai--system-append joes-ai-planning-instructions)
-				:tools (:function ,(lambda (tools)
-									(cl-remove-if
-										(lambda (tool)
-											(equal (gptel-tool-category tool) "filesystem-write"))
-										tools))))
-			(lambda (sym val) (set (make-local-variable sym) val)))
-		(setq joes-ai--planning-saved
-			(plist-put joes-ai--planning-saved :planning gptel-system-prompt))
+		(setq-local joes-ai--planning-enabled t)
+		(setq-local joes-ai--planning-ended nil)
 		(message "Planning on")))
 
 (provide 'joes-ai-directives)
