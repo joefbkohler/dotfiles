@@ -51,6 +51,7 @@
 		 cape ;usefull to agregate multiple capfs in one. Also cape-file is cool.
 		 marginalia ;pretty docs in minibuffer
 		 nerd-icons-completion ;pretty font icons in minibuffer
+		 valign ;; table visual alignment (mostly for org)
 		 ))
 
 (setq treesit-language-source-alist

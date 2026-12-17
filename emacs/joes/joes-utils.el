@@ -202,6 +202,18 @@ ARGS are sent to the command."
 		(org-cycle)
 		(joes-indent-or-complete)))
 
+(defun joes-org-latex-preview-region (beg end)
+	"Preview LaTeX fragments between BEG and END.
+Meant for `gptel-post-response-functions'."
+	(declare-function org-latex-preview "org")
+	(when (and (derived-mode-p 'org-mode) (< beg end))
+		(let ((transient-mark-mode t)
+				 (select-active-regions nil))
+			(save-mark-and-excursion
+				(goto-char beg)
+				(set-mark end)
+				(org-latex-preview)))))
+
 (defun joes-compilation-buffer-async (callback buffer-name)
 	"Call CALLBACK with compilation buffer BUFFER-NAME once it finishes.
 Call this before starting the compilation command that writes into BUFFER-NAME."

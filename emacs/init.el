@@ -120,7 +120,8 @@
     :config
     (defvar gptel--openai-oauth-token-file)
     (setq gptel--openai-oauth-token-file
-        (expand-file-name "gptel/openai-oauth-token" (xdg-cache-home))))
+        (expand-file-name "gptel/openai-oauth-token" (xdg-cache-home)))
+    (add-hook 'gptel-post-response-functions #'joes-org-latex-preview-region))
 
 (use-package joes-ai
     :commands (joes-ai-preload-local-models joes-ai-gptel)
@@ -200,7 +201,11 @@
 (use-package org
     :defer t
     :config
-    (joes-theme-apply-org))
+    (joes-theme-apply-org)
+    (setopt org-startup-with-latex-preview t))
+
+(use-package valign
+    :hook (org-mode . valign-mode))
  
 (use-package pdf-tools
     :mode ("\\.pdf\\'$" . pdf-view-mode)
