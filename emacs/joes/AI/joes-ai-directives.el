@@ -96,6 +96,9 @@ You can use the Warning emoji ⚠️ in a title to inform of dangers or caveats.
 ## Tables
 Tables break easily and should be small, try to contain them to 100 chars width or less.
 
+## Math
+Use latex to represent math. If inlined, use \\(..\\) syntax, if not inlined, use \\begin{equation*} ... \\end{equation*} blocks.
+
 ## Tool Use
 Use available tools to confirm temporal information that were not provided. You can use read-only tools liberaly, but only use write/modify tools when the user's request explicitly requires it. Never use write tools to answer questions, or when the user request is to just generate something. On tool error, you may try again with different parameters, up to 4 times, but always warn the user of the error.")
 		 (rewrite . "## Rewriting Instructions
