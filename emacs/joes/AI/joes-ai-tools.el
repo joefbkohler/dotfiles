@@ -106,15 +106,14 @@ signalled."
 (gptel-make-tool
 	:name "find_files"
 	:description "Find files whose names match a regexp under a directory.
-Returns (:result STRING :agents-md STRING). :result contains the matching
-absolute paths. :agents-md contains newly discovered project guidance, or
-an empty string if none was found."
+Returns the matching absolute paths. Newly discovered project guidance is
+appended as <agents-md path=\"...\"> blocks after the paths, if any."
 	:category "filesystem-read"
 	:function (lambda (directory regexp)
 				  (let* ((directory (expand-file-name directory))
 							(files (directory-files-recursively directory regexp nil t)))
 					  (joes-ai--append-agents-md
-						  (joes-limit-matches-text files joes-ai-max-results) directory)))
+						  (joes-limit-matches-text files joes-ai-max-results) directory directory)))
 	:args (list '(:name "directory"
 					 :type string
 					 :description "Directory to search in.")
@@ -125,9 +124,9 @@ an empty string if none was found."
 (gptel-make-tool
 	:name "rgrep"
 	:description "Search files under a directory for a regexp.
-Returns (:result STRING :agents-md STRING). :result contains the match count
-and matching paths, line numbers, and text. :agents-md contains newly
-discovered project guidance, or an empty string if none was found."
+Returns the match count and matching paths, line numbers, and text. Newly
+discovered project guidance is appended as <agents-md path=\"...\"> blocks
+after the matches, if any."
 	:category "filesystem-read"
 	:async t
 	:function (lambda (callback directory regexp file-glob)
@@ -144,7 +143,7 @@ discovered project guidance, or an empty string if none was found."
 										  (with-current-buffer chat
 											  (funcall callback
 												  (joes-ai--append-agents-md
-													  (joes-rgrep-extract-matches buf joes-ai-max-results) directory))))
+													  (joes-rgrep-extract-matches buf joes-ai-max-results) directory directory))))
 									  (kill-buffer buf)))
 							  buffer-name)
 						  (rgrep regexp file-glob directory))))
@@ -161,10 +160,9 @@ discovered project guidance, or an empty string if none was found."
 (gptel-make-tool
 	:name "read_file"
 	:description "Visit a file and read its contents.
-Returns (:result STRING :agents-md STRING). :result contains the requested
-file contents, limited to the given lines (1-based, inclusive) if specified.
-:agents-md contains newly discovered project guidance, or an empty string
-if none was found."
+Returns the requested file contents, limited to the given lines (1-based,
+inclusive) if specified. Newly discovered project guidance is appended as
+<agents-md path=\"...\"> blocks after the contents, if any."
 	:category "filesystem-read"
 	:function (lambda (file-path &optional start-line end-line)
 				  (let* ((file-path (expand-file-name file-path))
@@ -190,7 +188,7 @@ if none was found."
 														(buffer-substring-no-properties start-point end-point))))
 											(when (and created (buffer-live-p buffer))
 												(kill-buffer buffer)))))))
-					  (joes-ai--append-agents-md contents (file-name-directory file-path))))
+					  (joes-ai--append-agents-md contents (file-name-directory file-path) file-path)))
 	:args (list '(:name "file-path"
 					 :type string
 					 :description "Path of the file to read.")
@@ -560,8 +558,8 @@ A missing end is taken from the next sibling, or PARENT-END for the last one."
 					(setq directory (file-name-directory (directory-file-name directory))))
 				(nreverse files)))))
 
-(defun joes-ai--append-agents-md (result directory)
-	"Return RESULT and newly discovered AGENTS.md guidance for DIRECTORY."
+(defun joes-ai--append-agents-md (result directory path)
+	"Return RESULT in a <result> tag for PATH, then AGENTS.md for DIRECTORY."
 	(let ((files (joes-ai--agents-files-for-path directory))
 			 blocks loaded)
 		(dolist (file files)
@@ -569,13 +567,19 @@ A missing end is taken from the next sibling, or PARENT-END for the last one."
 				(let ((contents (with-temp-buffer
 									(insert-file-contents file)
 									(buffer-string))))
-					(push contents blocks)
+					(push (concat "<agents-md path=\"" file "\">\n"
+							  contents
+							  "\n</agents-md>")
+						blocks)
 					(push file loaded))
 				(file-error nil)))
 		(when loaded
 			(setq joes-ai--loaded-agents-files
 				(delete-dups (append loaded joes-ai--loaded-agents-files))))
-		(list :result result :agents-md (mapconcat #'identity (nreverse blocks) "\n\n"))))
+		(mapconcat #'identity
+			(cons (concat "<result path=\"" path "\">\n" result "\n</result>")
+				(nreverse blocks))
+			"\n\n")))
 
 (provide 'joes-ai-tools)
 ;;; joes-ai-tools.el ends here.
