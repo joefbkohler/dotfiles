@@ -26,6 +26,7 @@
 (require 'dom)
 (require 'color)
 (require 'xref)
+(require 'grep)
 
 (defun joes-add-to-color (color-name rgb)
 	"Add RGB value to COLOR-NAME."
@@ -340,6 +341,42 @@ LIMIT nil means no limit. Return \"No results.\" when XREF-FUNC displays none."
 								(string-trim (or (xref-item-summary xref) "")))))
 					xrefs)
 				limit))))
+
+(defun joes-project-replace-regexp (regexp replacement glob)
+	"Replace REGEXP with REPLACEMENT in project files matching GLOB.
+Each changed file is saved.	 Files without an open buffer are opened
+in the background and killed after saving, so no new buffer stays open."
+	(interactive
+		(let ((regexp (read-regexp "Replace regexp in project: ")))
+			(list regexp
+				(read-string "Replace with: ")
+				(grep-read-files regexp))))
+	(let* ((project (or (project-current t) (user-error "Not in a project")))
+			  (name-regexps (mapcar #'wildcard-to-regexp (split-string glob nil t)))
+			  (files (seq-filter
+						 (lambda (file)
+							 (seq-some (lambda (name-regexp)
+										   (string-match-p name-regexp (file-name-nondirectory file)))
+								 name-regexps))
+						 (project-files project)))
+			  (matched-files (and files
+								 (seq-uniq
+									 (mapcar (lambda (xref)
+												 (xref-location-group (xref-item-location xref)))
+										 (xref-matches-in-files regexp files)))))
+			  (count 0))
+		(dolist (file matched-files)
+			(let* ((existing (find-buffer-visiting file))
+					  (buffer (or existing (find-file-noselect file))))
+				(with-current-buffer buffer
+					(save-excursion
+						(when (replace-regexp-in-region regexp replacement
+								  (point-min) (point-max))
+							(save-buffer)
+							(setq count (1+ count)))))
+				(unless existing
+					(kill-buffer buffer))))
+		(message "Replaced regexp in %d file(s)" count)))
 
 (provide 'joes-utils)
 ;;; joes-utils.el ends here
