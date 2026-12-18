@@ -223,15 +223,21 @@ inclusive) if specified. Newly discovered project guidance is appended as
 
 (gptel-make-tool
 	:name "emacs_describe_symbol"
-	:description "Return the documentation of an Emacs Lisp function or variable."
+	:description "Return the documentation of an Emacs Lisp function or variable with current and default value."
 	:category "emacs"
 	:function (lambda (name)
 				  (let ((symbol (intern-soft name)))
 					  (or (cond
 							  ((null symbol) (format "No symbol named %s" name))
 							  ((fboundp symbol) (documentation symbol t))
-							  ((boundp symbol)
-								  (documentation-property symbol 'variable-documentation t)))
+							((boundp symbol)
+								(format "%s\n\nCurrent value: %S\nDefault value: %S"
+									(or (documentation-property symbol 'variable-documentation t)
+										"Not documented as a variable.")
+									(symbol-value symbol)
+									(if (default-boundp symbol)
+										(default-value symbol)
+										"void"))))
 						  (format "No documentation for %s" name))))
 	:args (list '(:name "symbol"
 					 :type string
