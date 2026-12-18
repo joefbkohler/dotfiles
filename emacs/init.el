@@ -202,7 +202,22 @@
     :defer t
     :config
     (joes-theme-apply-org)
-    (setopt org-startup-with-latex-preview t))
+    (setopt org-startup-with-latex-preview t
+        org-preview-latex-image-directory (expand-file-name "emacs/ltximg/" (xdg-cache-home))
+        org-preview-latex-default-process 'dvisvgm
+        org-format-latex-options (plist-put (copy-sequence org-format-latex-options) :scale 1.1))
+    (setq org-format-latex-header
+        (let ((base (default-value 'org-format-latex-header)))
+            (if (string-match-p "\\\\everymath" base)
+                base
+                (concat base
+                    "\n\\usepackage{bm}"
+                    "\n\\everymath{\\mathversion{bold}}"
+                    "\n\\everydisplay{\\mathversion{bold}}"))))
+    (add-hook 'text-scale-mode-hook #'joes-org-latex-preview-rescale)
+    (advice-add 'org-latex-preview :after
+        (lambda (&rest _) (joes-org-latex-preview-rescale))
+        '((name . joes-org-latex-preview-rescale-advice))))
 
 (use-package valign
     :hook (org-mode . valign-mode))

@@ -215,6 +215,20 @@ Meant for `gptel-post-response-functions'."
 				(set-mark end)
 				(org-latex-preview)))))
 
+(defun joes-org-latex-preview-rescale (&rest _)
+	"Resize LaTeX preview images to match the current `text-scale-mode' amount."
+	(interactive)
+	(defvar text-scale-mode-step)
+	(when (derived-mode-p 'org-mode)
+		(let ((scale (expt text-scale-mode-step
+						   (or (bound-and-true-p text-scale-mode-amount) 0))))
+			(dolist (ov (overlays-in (point-min) (point-max)))
+				(when (eq (overlay-get ov 'org-overlay-type) 'org-latex-overlay)
+					(overlay-put ov 'display
+								 (cons 'image
+									   (plist-put (copy-sequence (cdr (overlay-get ov 'display)))
+												  :scale scale))))))))
+
 (defun joes-compilation-buffer-async (callback buffer-name)
 	"Call CALLBACK with compilation buffer BUFFER-NAME once it finishes.
 Call this before starting the compilation command that writes into BUFFER-NAME."
