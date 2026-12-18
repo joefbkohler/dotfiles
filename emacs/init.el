@@ -214,6 +214,7 @@
                     "\n\\usepackage{bm}"
                     "\n\\everymath{\\mathversion{bold}}"
                     "\n\\everydisplay{\\mathversion{bold}}"))))
+    (add-to-list 'org-latex-packages-alist '("" "fourier" t))
     (add-hook 'text-scale-mode-hook #'joes-org-latex-preview-rescale)
     (advice-add 'org-latex-preview :after
         (lambda (&rest _) (joes-org-latex-preview-rescale))
