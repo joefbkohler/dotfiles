@@ -220,7 +220,7 @@ Return a list of the selected backend and model."
 		(setq-local gptel-backend backend
 			gptel-model model)))
 
-(defun joes-ai-gptel ()
+(defun joes-ai-gptel (&optional arg)
 	"Open a gptel AI buffer.
 When the current buffer belongs to a project with .gptel files in its tree,
 prompt for one of them to open in a gptel AI buffer.  Input that does not
@@ -229,9 +229,19 @@ The default name is \"<backend>: <project>\", or \"<backend>\" without a project
 Without .gptel files, a new gptel chat buffer is created with the default name.
 For a new chat, prompt for a buffer-local backend and model, defaulting to
 `gptel-backend' and `gptel-model' in the calling buffer.
-The chat buffer's project is the current buffer's project."
-	(interactive)
-	(let* ((project (project-current nil))
+The chat buffer's project is the current buffer's project.
+
+With prefix ARG \\[universal-argument], use no project.
+With prefix ARG \\[universal-argument] \\[universal-argument], select the project root
+with `completing-read' among `project-known-project-roots'."
+	(interactive "P")
+	(let* ((project (cond
+						((equal arg '(16)) nil)
+						((equal arg '(4))
+							(project-current nil
+								(completing-read "Project root: "
+									(project-known-project-roots) nil t)))
+						(t (project-current nil))))
 			  (default-name (format "%s%s"
 								(gptel-backend-name gptel-backend)
 								(if project (format ": %s" (project-name project)) "")))
